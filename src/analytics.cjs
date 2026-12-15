@@ -265,11 +265,24 @@ function history(data, months = 12, startDay = data.settings.monthStartDay) {
 function budgetStatus(data, period, startDay = data.settings.monthStartDay) {
   const s = periodSummary(data, period, startDay);
   const cats = catMap(data);
+  const pad = n => String(n).padStart(2, '0');
   return data.budgets.map(b => {
+    const name = cats.get(b.category)?.name || b.category;
+    if (b.period === 'yearly' && b.annual > 0) {
+      // A yearly bill is set aside monthly but only paid once: measure it across its own 12-month budget year.
+      const due = b.dueMonth >= 1 && b.dueMonth <= 12 ? b.dueMonth : 1, [py, pm] = period.split('-').map(Number);
+      const ys = pm >= due ? py : py - 1, startP = `${ys}-${pad(due)}`, endP = addMonths(startP, 11);
+      const yFrom = periodRange(startP, startDay).from, yTo = periodRange(endP, startDay).to;
+      const spent = summarise(data, yFrom, s.to < yTo ? s.to : yTo).byCategory[b.category] || 0;
+      const elapsedMonths = Math.min(12, Math.max(1, (py * 12 + pm) - (ys * 12 + due) + 1));
+      const monthly = Math.round(b.annual / 12), setAside = Math.min(b.annual, monthly * elapsedMonths);
+      return {id: b.id, category: b.category, name, yearly: true, annual: b.annual, dueMonth: due, dueSet: !!b.dueMonth, yearFrom: yFrom, yearTo: yTo, limit: b.annual, monthlyEquiv: monthly, spent, spentMonth: s.byCategory[b.category] || 0,
+        remaining: b.annual - spent, pct: b.annual ? spent / b.annual : 0, pace: 0, status: spent > b.annual ? 'over' : 'ok', projected: spent, setAside, savedUp: setAside - spent, monthsIn: elapsedMonths};
+    }
     const spent = s.byCategory[b.category] || 0;
     const limit = b.monthly;
     const expectedByNow = s.days ? limit * (s.elapsed / s.days) : 0;
-    return {id: b.id, category: b.category, name: cats.get(b.category)?.name || b.category, limit, spent, remaining: limit - spent, pct: limit ? spent / limit : 0,
+    return {id: b.id, category: b.category, name, limit, monthlyEquiv: limit, spentMonth: spent, spent, remaining: limit - spent, pct: limit ? spent / limit : 0,
       pace: expectedByNow ? spent / expectedByNow : 0, status: spent > limit ? 'over' : spent > expectedByNow * 1.15 && !s.complete ? 'fast' : 'ok',
       projected: s.elapsed && s.elapsed < s.days ? Math.round(spent / s.elapsed * s.days) : spent};
   }).sort((a, b) => b.pct - a.pct);

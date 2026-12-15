@@ -264,3 +264,16 @@ test('overview report and planned-cost outlook', () => {
   assert.ok(rep.lines.some(l => /typically have about/.test(l.text)));
   assert.equal(rep.spendingTooMuch, false);
 });
+
+test('yearly budgets are measured over their own year and set aside monthly', () => {
+  const s = tmp(); const a = acct(s, 'Santander').id;
+  s.addTransaction({accountId: a, date: '2026-03-10', amount: -60000, description: 'CARAVAN INSURANCE'});
+  s.upsert('budgets', {category: 'insurance', period: 'yearly', annual: 72000, monthly: 6000, dueMonth: 3}, 'bud');
+  analytics.applyCategories(s.data);
+  const at = p => analytics.budgetStatus(s.data, p, 1)[0];
+  const mar = at('2026-03'), jun = at('2026-06'), feb = at('2027-02');
+  assert.equal(mar.spent, 60000); assert.equal(jun.spent, 60000); assert.equal(jun.spentMonth, 0);
+  assert.equal(jun.setAside, 24000); assert.equal(jun.savedUp, -36000);
+  assert.equal(feb.setAside, 72000); assert.equal(feb.monthlyEquiv, 6000);
+  assert.equal(at('2027-03').spent, 0);
+});

@@ -103,6 +103,23 @@ function form(title, fields, values = {}, {submit = 'Save', danger} = {}) {
   });
 }
 // All transactions behind one category's spending this period, each with a category picker.
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+async function budgetForm(b) {
+  const yearly = b?.period === 'yearly';
+  const r = await form(b ? 'Edit budget' : 'New budget', [
+    {name: 'category', label: 'Category', type: 'select', options: categoryOptions(['expense'])},
+    {name: 'period', label: 'How often is it paid?', type: 'select', options: [['monthly', 'Monthly'], ['yearly', 'Once a year (set aside monthly)']]},
+    {name: 'amount', label: 'Amount (£) per month, or per year if yearly', type: 'money', required: true},
+    {name: 'dueMonth', label: 'Yearly bills: month it is usually paid', type: 'select', options: [['', 'Not sure / calendar year'], ...MONTH_NAMES.map((m, i) => [String(i + 1), m])]},
+    {type: 'note', text: 'A yearly budget is divided by 12 for your monthly plan, but it is measured across its own 12 months, so a bill paid once does not look like overspending, and quiet months do not look like savings.'}],
+    {category: b?.category, period: b?.period || 'monthly', amount: yearly ? b.annual : b?.monthly, dueMonth: b?.dueMonth ? String(b.dueMonth) : ''}, b ? {danger: 'Delete'} : {});
+  if (r === 'danger') return run(() => call('remove', 'budgets', b.id));
+  if (!r) return;
+  if (S.data.budgets.some(x => x.id !== b?.id && x.category === r.category)) return toast('There is already a budget for that category. Edit or delete that one instead.', true);
+  const doc = r.period === 'yearly' ? {period: 'yearly', annual: r.amount, monthly: Math.round(r.amount / 12), dueMonth: r.dueMonth ? +r.dueMonth : 0} : {period: 'monthly', annual: 0, monthly: r.amount, dueMonth: 0};
+  await run(() => call('upsert', 'budgets', {...(b || {}), category: r.category, ...doc}, 'bud'), b ? 'Saved' : 'Budget added');
+}
+
 async function categoryDrill(category, name) {
   const d = $('dialog'), period = S.period;
   let remember = true;
@@ -314,16 +331,9 @@ const acts = {
   'edit-account': el => accountForm(acctById(el.dataset.id)),
   'add-pot': async el => { const r = await form('New pot', [{name: 'name', label: 'Pot name', required: true}, {name: 'balance', label: 'Current balance (£)', type: 'money'}]); if (r) await run(async () => { const pot = await call('account-save', {name: r.name, type: 'pot', provider: 'monzo', parentId: el.dataset.id, color: '#ff8a80'}); if (r.balance) await call('account-balance', pot.id, r.balance); }, 'Pot added'); },
   'set-balance': el => setBalance(el.dataset.id),
-  'add-budget': async () => { const r = await form('New budget', [{name: 'category', label: 'Category', type: 'select', options: categoryOptions(['expense'])}, {name: 'monthly', label: 'Monthly limit (£)', type: 'money', required: true}]); if (r) { if (S.data.budgets.some(x => x.category === r.category)) return toast('There is already a budget for that category. Edit it instead.', true); await run(() => call('upsert', 'budgets', {category: r.category, monthly: r.monthly}, 'bud'), 'Budget added'); } },
-  'edit-budget': async el => {
-    const b = S.data.budgets.find(x => x.id === el.dataset.id);
-    const r = await form('Edit budget', [{name: 'category', label: 'Category', type: 'select', options: categoryOptions(['expense'])}, {name: 'monthly', label: 'Monthly limit (£)', type: 'money', required: true}], b, {danger: 'Delete'});
-    if (r === 'danger') await run(() => call('remove', 'budgets', b.id));
-    else if (r) {
-      if (r.category !== b.category && S.data.budgets.some(x => x.id !== b.id && x.category === r.category)) return toast('There is already a budget for that category. Edit or delete that one instead.', true);
-      await run(() => call('upsert', 'budgets', {...b, category: r.category, monthly: r.monthly}, 'bud'), 'Saved');
-    }
-  },
+  'add-budget': () => budgetForm(null),
+  'edit-budget': el => budgetForm(S.data.budgets.find(x => x.id === el.dataset.id)),
+
   'suggest-budgets': async () => {
     const h = S.dash.history.slice(-4, -1), months = Math.max(1, h.filter(x => x.count).length);
     const tot = {}; for (const x of h) for (const [k, v] of Object.entries(x.byCategory)) tot[k] = (tot[k] || 0) + v;
