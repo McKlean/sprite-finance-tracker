@@ -78,6 +78,7 @@ const handlers = {
   'tx-add': input => { const tx = store.addTransaction(input); analytics.applyCategories(store.data); analytics.detectTransfers(store.data); store.save(); return tx; },
   'tx-update': (id, patch) => store.updateTransaction(id, patch),
   'tx-delete': ids => store.deleteTransactions(ids),
+  'cat-tx': (period, category) => analytics.categoryTransactions(store.data, period, category),
   'tx-category': (ids, category, remember) => service.setCategory(store, ids, category, {remember}),
   'tx-unlink': transferId => { analytics.unlinkTransfer(store.data, transferId); store.save(); },
   recategorise: all => service.recategorise(store, {all}),

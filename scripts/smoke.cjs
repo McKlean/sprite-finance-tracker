@@ -20,6 +20,19 @@ const {build} = require('./sample-data.cjs');
     const txt = await win.textContent('#content');
     if (/undefined|NaN|\[object/.test(txt)) errors.push(`${v}: suspicious text ${txt.match(/.{30}(undefined|NaN|\[object).{30}/)?.[0]}`);
   }
+  // drill into a budget row and move a transaction to another category
+  await win.click('#menu button[data-view="budgets"]');
+  const row = win.locator('tr.drill').first();
+  if (await row.count()) {
+    await row.click(); await win.waitForSelector('dialog select[data-drill]');
+    await win.screenshot({path: path.join(out, 'drill.png')});
+    const n = await win.locator('dialog select[data-drill]').count();
+    await win.locator('dialog select[data-drill]').first().selectOption('shopping');
+    await win.waitForTimeout(500);
+    const n2 = await win.locator('dialog select[data-drill]').count();
+    if (n2 >= n) errors.push(`drill: expected fewer than ${n} rows after recategorising, got ${n2}`);
+    await win.click('dialog button.primary'); await win.waitForTimeout(200);
+  }
   // interactive checks: add a transaction through the dialog, then recategorise one
   await win.click('#menu button[data-view="transactions"]');
   const before = await win.locator('#content tbody tr, #content table tr').count();

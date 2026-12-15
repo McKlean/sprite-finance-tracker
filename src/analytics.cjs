@@ -229,6 +229,15 @@ function summarise(data, from, to, ctx = makeCtx(data)) {
   return s;
 }
 
+// The transactions that make up one category's spending in a period (what the budget "Spent" figure adds up).
+function categoryTransactions(data, period, category, startDay = data.settings.monthStartDay) {
+  const {from, to} = periodRange(period, startDay), ctx = makeCtx(data);
+  return data.transactions.filter(t => t.date >= from && t.date <= to).map(t => ({t, c: classify(data, t, ctx)}))
+    .filter(x => x.c.bucket === 'expense' && x.c.cat === category)
+    .sort((a, b) => b.t.date.localeCompare(a.t.date))
+    .map(({t, c}) => ({id: t.id, date: t.date, accountId: t.accountId, merchant: t.merchant || '', description: t.description, amount: t.amount, value: c.value, category: t.category, manual: !!t.manualCategory}));
+}
+
 function periodSummary(data, period, startDay = data.settings.monthStartDay) {
   const {from, to} = periodRange(period, startDay);
   const s = summarise(data, from, to);
@@ -556,4 +565,4 @@ function dashboard(data, period) {
   };
 }
 
-module.exports = {overviewReport, outlook, typicalMonth, detectIncome, categorise, applyCategories, detectTransfers, unlinkTransfer, holdings, holdingsFromTrades, balances, netWorth, netWorthHistory, summarise, periodSummary, periodRange, periodOf, addMonths, history, budgetStatus, detectRecurring, loanReport, goalStatus, insights, dashboard, todayISO, dayDiff, addDays, SAVINGS_TYPES, SPENDABLE};
+module.exports = {categoryTransactions, overviewReport, outlook, typicalMonth, detectIncome, categorise, applyCategories, detectTransfers, unlinkTransfer, holdings, holdingsFromTrades, balances, netWorth, netWorthHistory, summarise, periodSummary, periodRange, periodOf, addMonths, history, budgetStatus, detectRecurring, loanReport, goalStatus, insights, dashboard, todayISO, dayDiff, addDays, SAVINGS_TYPES, SPENDABLE};

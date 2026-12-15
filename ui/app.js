@@ -102,6 +102,30 @@ function form(title, fields, values = {}, {submit = 'Save', danger} = {}) {
     d.querySelector('input:not([type=checkbox]),select,textarea')?.focus();
   });
 }
+// All transactions behind one category's spending this period, each with a category picker.
+async function categoryDrill(category, name) {
+  const d = $('dialog'), period = S.period;
+  let remember = true;
+  const draw = async () => {
+    const list = await call('cat-tx', period, category);
+    const total = list.reduce((t, x) => t + x.value, 0), acct = id => S.data.accounts.find(a => a.id === id)?.name || '?';
+    d.innerHTML = `<form method="dialog"><header>${esc(name)} · ${esc(monthLabel(period, true))} · ${gbp(total)}</header>
+      <div class="body"><label class="field check"><input type="checkbox" id="drill-remember" ${remember ? 'checked' : ''}> Remember: also use the new category for similar transactions in future</label>
+      ${list.length ? `<table><tr><th>Date</th><th>Payment</th><th>Account</th><th>Category</th><th class="num">Amount</th></tr>${list.map(x => `<tr><td class="muted" style="white-space:nowrap">${fmtDate(x.date)}</td><td><div>${esc(x.merchant || x.description)}</div>${x.merchant && x.description !== x.merchant ? `<div class="muted" style="font-size:11px">${esc(x.description.slice(0, 80))}</div>` : ''}</td><td class="muted">${esc(acct(x.accountId))}</td>
+        <td><select class="cat" data-drill="${x.id}" aria-label="Category">${categoryOptions().map(([v, l]) => `<option value="${v}" ${v === x.category ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></td><td class="num">${gbp(x.value)}</td></tr>`).join('')}</table>` : '<p class="hint">Nothing left in this category for this period.</p>'}</div>
+      <footer><button class="primary" value="ok">Done</button></footer></form>`;
+    d.querySelector('#drill-remember')?.addEventListener('change', e => { remember = e.target.checked; });
+    d.querySelectorAll('[data-drill]').forEach(sel => sel.addEventListener('change', async () => {
+      try { await call('tx-category', [sel.dataset.drill], sel.value, remember); await reload(); await draw(); toast('Category updated'); }
+      catch (e) { toast(String(e.message || e), true); }
+    }));
+  };
+  d.style.width = 'min(900px,94vw)';
+  d.addEventListener('close', () => { d.style.width = ''; }, {once: true});
+  await draw();
+  if (!d.open) d.showModal();
+}
+
 function message(title, html) {
   return new Promise(resolve => {
     const d = $('dialog');
@@ -275,6 +299,7 @@ const acts = {
   period: async el => { S.period = shiftPeriod(S.period, +el.dataset.d); S.dash = await call('dashboard', S.period); render(); },
   'period-now': async () => { S.period = null; S.dash = await call('dashboard'); S.period = S.dash.period; render(); },
   tab: el => { S.tab = el.dataset.tab; render(); if (S.tab === 'data') call('version').then(v => { const e = $('about-version'); if (e) e.textContent = v; }); },
+  'drill': el => categoryDrill(el.dataset.cat, el.dataset.name),
   'add-tx': () => txForm(),
   'edit-tx': el => txForm(S.data.transactions.find(t => t.id === el.dataset.id)),
   'more-tx': () => { S.tx.limit += 300; render(); },
@@ -289,8 +314,16 @@ const acts = {
   'edit-account': el => accountForm(acctById(el.dataset.id)),
   'add-pot': async el => { const r = await form('New pot', [{name: 'name', label: 'Pot name', required: true}, {name: 'balance', label: 'Current balance (£)', type: 'money'}]); if (r) await run(async () => { const pot = await call('account-save', {name: r.name, type: 'pot', provider: 'monzo', parentId: el.dataset.id, color: '#ff8a80'}); if (r.balance) await call('account-balance', pot.id, r.balance); }, 'Pot added'); },
   'set-balance': el => setBalance(el.dataset.id),
-  'add-budget': async () => { const r = await form('New budget', [{name: 'category', label: 'Category', type: 'select', options: categoryOptions(['expense'])}, {name: 'monthly', label: 'Monthly limit (£)', type: 'money', required: true}]); if (r) await run(() => call('upsert', 'budgets', {category: r.category, monthly: r.monthly}, 'bud'), 'Budget added'); },
-  'edit-budget': async el => { const b = S.data.budgets.find(x => x.id === el.dataset.id); const r = await form('Edit budget', [{name: 'monthly', label: 'Monthly limit (£)', type: 'money', required: true}], b, {danger: 'Delete'}); if (r === 'danger') await run(() => call('remove', 'budgets', b.id)); else if (r) await run(() => call('upsert', 'budgets', {...b, monthly: r.monthly}, 'bud'), 'Saved'); },
+  'add-budget': async () => { const r = await form('New budget', [{name: 'category', label: 'Category', type: 'select', options: categoryOptions(['expense'])}, {name: 'monthly', label: 'Monthly limit (£)', type: 'money', required: true}]); if (r) { if (S.data.budgets.some(x => x.category === r.category)) return toast('There is already a budget for that category. Edit it instead.', true); await run(() => call('upsert', 'budgets', {category: r.category, monthly: r.monthly}, 'bud'), 'Budget added'); } },
+  'edit-budget': async el => {
+    const b = S.data.budgets.find(x => x.id === el.dataset.id);
+    const r = await form('Edit budget', [{name: 'category', label: 'Category', type: 'select', options: categoryOptions(['expense'])}, {name: 'monthly', label: 'Monthly limit (£)', type: 'money', required: true}], b, {danger: 'Delete'});
+    if (r === 'danger') await run(() => call('remove', 'budgets', b.id));
+    else if (r) {
+      if (r.category !== b.category && S.data.budgets.some(x => x.id !== b.id && x.category === r.category)) return toast('There is already a budget for that category. Edit or delete that one instead.', true);
+      await run(() => call('upsert', 'budgets', {...b, category: r.category, monthly: r.monthly}, 'bud'), 'Saved');
+    }
+  },
   'suggest-budgets': async () => {
     const h = S.dash.history.slice(-4, -1), months = Math.max(1, h.filter(x => x.count).length);
     const tot = {}; for (const x of h) for (const [k, v] of Object.entries(x.byCategory)) tot[k] = (tot[k] || 0) + v;
