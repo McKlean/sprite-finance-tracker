@@ -70,3 +70,18 @@ test('real statements in FINANCE_SAMPLES parse and their balances chain (skipped
     assert.equal(r.errors.length, 0, f);
   }
 });
+
+test('Santander-style statements: ordinal dates, wrapped rows, tidy descriptions', () => {
+  const page = {items: [it('Account number: 99998888', 55, 20), it('Your transactions 6th Dec 2026 to 4th Jan 2027', 55, 60),
+    it('Date', 54, 100), it('Description', 116, 100), it('Money in', 427, 100, 29), it('Money out', 470, 100, 32), it('£ Balance', 518, 100, 31),
+    it('6th Dec', 54, 112), it('Balance brought forward from previous statement', 116, 112), money('100.00', 549, 112),
+    it('28th Dec', 54, 124), it('CARD PAYMENT TO TEST SHOP ON 27-12-2026', 116, 124), money('10.00', 502, 124), money('90.00', 549, 124),
+    it('BILL PAYMENT VIA FASTER PAYMENT TO SOMEONE REFERENCE rent , MANDATE NO', 116, 136),
+    it('2nd Jan', 54, 148), money('20.00', 502, 148), money('70.00', 549, 148),
+    it('0185', 116, 160),
+    it('3rd Jan', 54, 172), it('BANK GIRO CREDIT REF AB12 DWP PIP, 0000123', 116, 172), money('300.00', 456, 172), money('370.00', 549, 172)]};
+  const r = pdf.parsePages([page]);
+  assert.equal(r.key, 'pdf:99998888');
+  assert.deepEqual(r.rows.map(x => [x.date, x.amount, x.merchant]), [['2026-12-28', -1000, 'TEST SHOP'], ['2027-01-02', -2000, 'To SOMEONE'], ['2027-01-03', 30000, 'DWP PIP']]);
+  assert.deepEqual(r.anchor, {date: '2027-01-03', balance: 37000});
+});

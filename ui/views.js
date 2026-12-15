@@ -96,7 +96,7 @@ function largestCard(s) {
 function overview() {
   const d = S.dash, s = d.summary;
   if (!S.data.transactions.length && !S.data.trades.length) return welcome();
-  return `<div class="grid">${kpis(d)}${allocation(s)}
+  return `<div class="grid">${coverageNote()}${kpis(d)}${allocation(s)}
   <div class="grid g21">${historyCard(d)}${insightsCard(d)}</div>
   <div class="grid g2">${categoryCard(s)}${dailyCard(d)}</div>
   <div class="grid g3">${budgetsMini(d)}${upcomingCard(d)}${accountsMini(d)}</div>
@@ -110,7 +110,7 @@ function welcome() {
   return `<div class="welcome card"><h2>Welcome to Sprite Finance Tracker</h2>
   <p>Your accounts are already set up: Santander, NatWest ×2, Monzo, your loan, Trading 212 and Crypto.com. Everything is stored only on this PC.</p>
   <ol><li><b>Download statements</b> as CSV from each bank (Santander, NatWest and Monzo all offer this in online banking / the app).</li>
-  <li>Open <b>Accounts</b> and press <b>Import CSV</b> on the matching account. Categories and transfers between your accounts are detected automatically.</li>
+  <li>Open <b>Accounts</b> and press <b>Import statements</b> on the matching account. Categories and transfers between your accounts are detected automatically.</li>
   <li>For Trading 212, use <b>History → Export</b>; for Crypto.com, <b>Transaction history → Export CSV</b>.</li>
   <li>Set your loan balance and payment on the <b>Loan</b> page, and budgets on <b>Budgets</b>.</li></ol>
   <div class="row"><button class="primary" data-act="go" data-view="accounts">Go to accounts</button><button data-act="import-any">Import a CSV now</button></div></div>`;
@@ -131,11 +131,11 @@ function accountsView() {
       ${a.type === 'loan' && a.loan?.apr ? `<div class="meta"><span>${a.loan.apr}% APR</span><span>${gbp0(a.loan.monthlyPayment)}/month</span></div>` : ''}
       ${a.interestRate ? `<div class="meta"><span>${a.interestRate}% AER ≈ ${gbp(Math.round(Math.max(0, bal.total) * a.interestRate / 1200))}/month</span></div>` : ''}
       ${pots.length ? `<div class="pots"><div class="muted" style="font-size:10px;letter-spacing:1px">POTS · ${gbp(potTotal)}</div>${pots.map(p => `<div class="item"><span>${esc(p.name)}</span><span class="row"><b class="num">${gbp(d.balances[p.id].total)}</b><button class="subtle small" data-act="edit-account" data-id="${p.id}">Edit</button></span></div>`).join('')}</div>` : ''}
-      <div class="row" style="flex-wrap:wrap"><button class="small primary" data-act="import" data-id="${a.id}">Import CSV</button><button class="small" data-act="set-balance" data-id="${a.id}">Set balance</button>${a.provider === 'monzo' && a.type === 'current' ? `<button class="small" data-act="add-pot" data-id="${a.id}">+ Pot</button>` : ''}<button class="small subtle" data-act="edit-account" data-id="${a.id}">Edit</button>${portfolio ? '' : `<button class="small subtle" data-act="view-account" data-id="${a.id}">Transactions →</button>`}</div>
+      <div class="row" style="flex-wrap:wrap"><button class="small primary" data-act="import" data-id="${a.id}">Import statements</button><button class="small" data-act="set-balance" data-id="${a.id}">Set balance</button>${a.provider === 'monzo' && a.type === 'current' ? `<button class="small" data-act="add-pot" data-id="${a.id}">+ Pot</button>` : ''}<button class="small subtle" data-act="edit-account" data-id="${a.id}">Edit</button>${portfolio ? '' : `<button class="small subtle" data-act="view-account" data-id="${a.id}">Transactions →</button>`}</div>
     </div>`;
   }).join('');
   const flows = S.data.accounts.filter(a => !a.archived && ['current', 'credit', 'savings', 'cash'].includes(a.type));
-  return `<div class="grid"><div class="toolbar"><button class="primary" data-act="add-account">+ Add account</button><button data-act="import-any">Import CSV…</button><span class="hint">Pots appear under their Monzo account. Importing the same file twice is safe: duplicates are skipped.</span></div>
+  return `<div class="grid"><div class="toolbar"><button class="primary" data-act="add-account">+ Add account</button><button data-act="import-any">Import statements…</button><span class="hint">Pots appear under their Monzo account. Importing the same file twice is safe: duplicates are skipped.</span></div>
   <div class="grid g3">${cards}</div>
   ${card('Money in vs out by account (this period)', bars(flows.map(a => a.name), [{name: 'In', color: '#74d9b1', values: flows.map(a => s.byAccount[a.id]?.in || 0)}, {name: 'Out', color: '#e34855', values: flows.map(a => s.byAccount[a.id]?.out || 0)}]))}</div>`;
 }
@@ -256,6 +256,7 @@ function reportsView() {
 
 
 // ---- plain-English summary and look-ahead
+const coverageNote = () => { const c = (S.dash.coverage || []); return c.length ? `<div class="insight bad"><i></i><span><b>Some statements are out of date.</b> ${c.map(a => a.last ? `${esc(a.name)} only runs to ${fmtDate(a.last)}` : `${esc(a.name)} has no transactions yet`).join('; ')}. Income and spending after that date are missing until you import newer statements, so recent months can look low.</span></div>` : ''; };
 function summaryView() {
   const d = S.dash, kind = S.sumKind || 'month', r = d.reports[kind], o = d.outlook, t = r.typical;
   const tab = (k, l) => `<button data-act="sum-kind" data-kind="${k}" class="${k === kind ? 'active' : ''}">${l}</button>`;
@@ -270,6 +271,7 @@ function summaryView() {
     : empty('No planned costs', 'Add costs that start in the future, such as your caravan site fees.');
   const rows = o.rows.filter(x => x.costs || plan.length), chart = plan.length ? lines(o.rows.map(x => monthLabel(x.period)), [{name: 'Savings cushion', color: '#74d9b1', values: o.rows.map(x => x.cushion), area: true}], {dots: false}) : '';
   return `<div class="grid">
+  ${coverageNote()}
   <div class="tabs" style="margin:0">${tab('day', 'Today')}${tab('week', 'Last 7 days')}${tab('month', 'This month')}${tab('year', 'This year')}</div>
   <div class="grid g4">
     <div class="card kpi"><div class="label">Money in ${r.label}</div><div class="value pos">${gbp(r.income)}</div><div class="delta">${r.dividends ? 'incl. ' + gbp(r.dividends) + ' dividends' : 'no dividends yet'}</div></div>

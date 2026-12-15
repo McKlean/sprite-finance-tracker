@@ -38,7 +38,7 @@ const allText = pages => pages.flatMap(p => toLines(p.items).map(l => l.text)).j
 function parseTable(pages) {
   const rows = [], errors = [];
   let prev = null, lastDate = null, lastMonth = 0, year = null;
-  const yearMatch = allText(pages).match(/\b\d{1,2}\s+[A-Z]{3}\s+(\d{4})\b/);
+  const yearMatch = allText(pages).match(/\b\d{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]{3}\s+(\d{4})\b/);
   if (yearMatch) year = +yearMatch[1];
   let cols = null;
   for (const page of pages) {
@@ -55,7 +55,7 @@ function parseTable(pages) {
     for (const line of lines.filter(l => !hdr || l.y > hdr.y + 3)) {
       if (/^(National Westminster|Interest \(variable\)|Account Name)/i.test(line.text)) break;
       const dateTxt = line.items.filter(i => i.x < cols.descX).map(i => i.str).join(' ');
-      const dm = dateTxt.match(/^(\d{1,2})\s+([A-Za-z]{3})(?:\s+(\d{4}))?$/);
+      const dm = dateTxt.match(/^(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3})(?:\s+(\d{4}))?$/);
       if (dm && MONTHS[dm[2].toUpperCase()]) {
         const m = MONTHS[dm[2].toUpperCase()];
         if (dm[3]) year = +dm[3]; else if (lastMonth && m < lastMonth) year++;
@@ -70,6 +70,7 @@ function parseTable(pages) {
           if (Math.abs(right(it) - best[1]) < 22) money[best[0]] = v; else desc.push(it.str);
         } else desc.push(it.str);
       }
+      if (!money.in && money.in !== 0 && money.out === null && money.bal === null && /^\d{1,4}$/.test(desc.join(' ').trim())) continue; // wrapped tail of a reference
       open = open || {desc: []};
       open.desc.push(...desc);
       const hasMoney = money.in !== null || money.out !== null || money.bal !== null;
@@ -125,6 +126,16 @@ function parseCard(pages) {
 function tidyNatWest(description) {
   let s = description.replace(/\s+/g, ' ').trim(), merchant = s;
   let m;
+  if (/^(CARD PAYMENT TO|DIRECT DEBIT PAYMENT TO|BILL PAYMENT|BANK GIRO CREDIT|STANDING ORDER|FASTER PAYMENTS? RECEIPT|CREDIT FROM|CASH WITHDRAWAL|TRANSFER)/i.test(s) || /\(VIA (GOOGLE|APPLE) PAY\)/i.test(s)) {
+    merchant = s.replace(/,?\s*MANDATE NO\s*\d*$/i, '').replace(/,?\s*ON \d{2}-\d{2}-\d{4}$/i, '').replace(/\s*\(VIA (?:GOOGLE|APPLE) PAY\),?/i, '');
+    if ((m = merchant.match(/^BANK GIRO CREDIT REF \S+ (.*?)(?:,\s*\d+)?$/i))) merchant = m[1];
+    else if ((m = merchant.match(/^BILL PAYMENT FROM (.*?),?\s+REFERENCE\b.*$/i))) merchant = 'From ' + m[1];
+    else if ((m = merchant.match(/^BILL PAYMENT VIA FASTER PAYMENT TO (.*?)\s+REFERENCE\b.*$/i))) merchant = 'To ' + m[1];
+    else if ((m = merchant.match(/^DIRECT DEBIT PAYMENT TO (.*?)\s+REF\b.*$/i))) merchant = m[1];
+    else if ((m = merchant.match(/^CARD PAYMENT TO (.*)$/i))) merchant = m[1];
+    merchant = merchant.replace(/\s+/g, ' ').replace(/[,\s]+$/, '').trim();
+    return {description: s, merchant};
+  }
   if ((m = s.match(/^Card Transaction \d{4} \d{2}[A-Z]{3}\d{2} (?:CD )?(.*)$/i))) merchant = m[1];
   else if ((m = s.match(/^Direct Debit (.*)$/i))) merchant = m[1];
   else if ((m = s.match(/^Automated Credit (?:[A-Z0-9]{6,} )?(.*?)(?: FP \d.*)?$/i))) merchant = m[1];
@@ -138,7 +149,7 @@ function summarise(pages) {
   const text = allText(pages);
   const card = text.match(/MasterCard Number\s+((?:\d{4}\s?){3}(\d{4}))/i);
   if (card) return {type: 'card', last4: card[2]};
-  const acct = text.match(/\b(\d{8})\b\s+(\d{2}-\d{2}-\d{2})/);
+  const acct = text.match(/\b(\d{8})\b\s+(\d{2}-\d{2}-\d{2})/) || text.match(/Account number:?\s*(\d{8})/i);
   return {type: 'table', accountNumber: acct ? acct[1] : '', sortCode: acct ? acct[2] : ''};
 }
 

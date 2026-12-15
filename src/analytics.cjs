@@ -328,7 +328,7 @@ function detectRecurring(data) {
 }
 
 // ---------- regular income (wages, Universal Credit, Carer's Allowance ...)
-const INCOME_NAMES = [[/dwp uc|universal credit/i, 'Universal Credit (DWP)'], [/dwp ca|carer/i, "Carer's Allowance (DWP)"], [/dwp pip|pip/i, 'PIP (DWP)'], [/dwp esa/i, 'ESA (DWP)'], [/child benefit|hmrc cb|chb/i, 'Child Benefit'], [/hmrc/i, 'HMRC'], [/salary|payroll|wages/i, 'Salary']];
+const INCOME_NAMES = [[/dwp uc|universal credit/i, 'Universal Credit (DWP)'], [/dwp ca|carer/i, "Carer's Allowance (DWP)"], [/dwp pip|\bpip\b/i, 'PIP (DWP)'], [/dwp esa/i, 'ESA (DWP)'], [/child benefit|hmrc cb|chb/i, 'Child Benefit'], [/hmrc/i, 'HMRC'], [/salary|payroll|wages/i, 'Salary']];
 function detectIncome(data, period, startDay = data.settings.monthStartDay) {
   const accounts = acctMap(data), groups = new Map(), today = todayISO();
   for (const t of data.transactions) {
@@ -535,12 +535,21 @@ function insights(data, period) {
   return tips;
 }
 
+// Accounts whose newest transaction is well behind today: income and spending there is probably incomplete.
+function coverage(data) {
+  const today = todayISO(), latest = {};
+  for (const t of data.transactions) if (!latest[t.accountId] || t.date > latest[t.accountId]) latest[t.accountId] = t.date;
+  const days = (a, b) => Math.round((new Date(b) - new Date(a)) / 864e5);
+  return data.accounts.filter(a => !['investment', 'crypto', 'loan'].includes(a.type) && !a.parentId).map(a => ({id: a.id, name: a.name, last: latest[a.id] || null, daysBehind: latest[a.id] ? days(latest[a.id], today) : null}))
+    .filter(a => a.last === null || a.daysBehind > 10);
+}
+
 function dashboard(data, period) {
   const startDay = data.settings.monthStartDay;
   const hist = history(data, 12, startDay);
   const s = periodSummary(data, period, startDay);
   return {
-    period, startDay, summary: s, previous: periodSummary(data, addMonths(period, -1), startDay), history: hist,
+    coverage: coverage(data), period, startDay, summary: s, previous: periodSummary(data, addMonths(period, -1), startDay), history: hist,
     balances: balances(data), netWorth: netWorth(data), netWorthHistory: netWorthHistory(data, 12, startDay),
     budgets: budgetStatus(data, period, startDay), recurring: detectRecurring(data), regularIncome: detectIncome(data, period, startDay), outlook: outlook(data), reports: {day: overviewReport(data, 'day'), week: overviewReport(data, 'week'), month: overviewReport(data, 'month'), year: overviewReport(data, 'year')}, loans: loanReport(data), goals: goalStatus(data),
     holdings: holdings(data), insights: insights(data, period), today: todayISO()
