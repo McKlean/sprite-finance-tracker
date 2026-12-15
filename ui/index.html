@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'">
+<title>Sprite Finance Tracker</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header class="titlebar"><span class="brand-icon">S</span><strong>TINYSPRITE</strong><span class="divider"></span><span>Finance Tracker</span><span class="divider"></span><span id="privacy" class="muted">All data stays on this PC</span>
+<div class="window-actions"><button id="win-min" aria-label="Minimize">−</button><button id="win-max" aria-label="Maximize">□</button><button id="win-close" aria-label="Close">×</button></div></header>
+<div class="app">
+<aside>
+<div class="section-label">Overview <span class="badge" id="nw-badge">LOCAL</span></div>
+<nav class="menu" id="menu" aria-label="Sections"></nav>
+<div class="sidebar-bottom">
+<div class="spark"><b>✦</b>Small sprite. Big savings.</div>
+<div class="update-bar" role="status" aria-live="polite"><span id="update-status">Checking update availability...</span><button id="update-check" hidden>Check for updates</button><button id="update-download" class="primary" hidden>Download update</button><button id="update-install" class="primary" hidden>Restart and install</button></div>
+</div>
+</aside>
+<main><div class="topbar" id="topbar"></div><div class="content" id="content"></div></main>
+</div>
+<dialog id="dialog"></dialog><div class="tip" id="tip"></div><div id="toast-host"></div>
+<script src="charts.js"></script><script src="views.js"></script><script src="app.js"></script>
+</body></html>
