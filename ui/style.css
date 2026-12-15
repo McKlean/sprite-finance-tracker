@@ -124,6 +124,7 @@ label.check{display:flex;gap:8px;align-items:center;color:var(--text)}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:6px 18px;font-size:12px}.kv dt{color:var(--muted)}.kv dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
 select.cat{background:transparent;border-color:transparent;padding:3px 4px;max-width:170px;font-size:12px}
 select.cat:hover{border-color:var(--line2)}
+select option,select optgroup{background:#1b1d20;color:#eff0f3}
 .scroll{max-height:560px;overflow:auto}
 .welcome{max-width:720px;margin:30px auto}
 .welcome ol{line-height:1.8;color:#c5cbd4}
