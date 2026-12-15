@@ -267,7 +267,7 @@ test('overview report and planned-cost outlook', () => {
 
 test('yearly budgets are measured over their own year and set aside monthly', () => {
   const s = tmp(); const a = acct(s, 'Santander').id;
-  s.addTransaction({accountId: a, date: '2026-03-10', amount: -60000, description: 'CARAVAN INSURANCE'});
+  s.addTransaction({accountId: a, date: '2026-03-10', amount: -60000, description: 'AVIVA INSURANCE'});
   s.upsert('budgets', {category: 'insurance', period: 'yearly', annual: 72000, monthly: 6000, dueMonth: 3}, 'bud');
   analytics.applyCategories(s.data);
   const at = p => analytics.budgetStatus(s.data, p, 1)[0];
