@@ -7,13 +7,15 @@ const {Store} = require('./src/store.cjs');
 const analytics = require('./src/analytics.cjs');
 const service = require('./src/service.cjs');
 const sync = require('./src/sync.cjs');
+const importers = require('./src/importers.cjs');
+const pdf = require('./src/pdf.cjs');
 const {createUpdates} = require('./src/updates.cjs');
 
 const testDir = process.env.SFT_DATA_DIR;
 if (testDir) app.setPath('userData', testDir);
 if (!testDir && !app.requestSingleInstanceLock()) app.quit();
 
-let win, store, updates, updateTimer;
+let win, store, updates, updateTimer, refreshTimer;
 const send = message => { if (win && !win.isDestroyed()) win.webContents.send('sft:event', message); };
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 
@@ -27,7 +29,45 @@ function writeSecrets(value) {
   fs.writeFileSync(secretsFile(), safeStorage.encryptString(JSON.stringify(value)));
 }
 
+// ---- live prices: crypto from Crypto.com's public data, stocks from Trading 212 when a read-only key is saved.
+function recordSnapshot() {
+  const bal = analytics.balances(store.data), byType = {};
+  for (const a of store.data.accounts) if (!a.archived) byType[a.type] = (byType[a.type] || 0) + (['investment', 'crypto'].includes(a.type) ? bal[a.id].invested : bal[a.id].total);
+  const nw = analytics.netWorth(store.data), date = analytics.todayISO();
+  const entry = {date, at: new Date().toISOString(), assets: nw.assets, liabilities: nw.liabilities, net: nw.net, byType};
+  const snaps = store.data.snapshots, last = snaps[snaps.length - 1];
+  if (last && last.date === date) snaps[snaps.length - 1] = entry; else snaps.push(entry);
+  if (snaps.length > 1500) snaps.splice(0, snaps.length - 1500);
+  store.save();
+}
+let refreshing = false;
+async function refreshMarkets(manual) {
+  if (refreshing || !store) return {};
+  refreshing = true;
+  const out = {crypto: null, stocks: null};
+  try {
+    const cryptoSymbols = analytics.holdings(store.data).filter(h => store.data.accounts.find(a => a.id === h.accountId)?.type === 'crypto').map(h => h.symbol);
+    if (cryptoSymbols.length) {
+      try { const r = await sync.cryptoPrices(cryptoSymbols); service.applyPrices(store, r.prices, r.changes); out.crypto = Object.keys(r.prices).length; }
+      catch (e) { out.cryptoError = e.message; }
+    }
+    const s = readSecrets(), t212 = store.data.accounts.find(a => a.type === 'investment');
+    if (s.t212Key && t212) {
+      try { const r = await sync.trading212({key: s.t212Key, secret: s.t212Secret, demo: !!s.t212Demo}); out.stocks = service.applyT212(store, t212.id, r, r.cash); }
+      catch (e) { out.stocksError = e.message; }
+    }
+    recordSnapshot();
+    send({type: 'prices', message: manual ? '' : ''});
+  } finally { refreshing = false; }
+  return out;
+}
+
 const csvEscape = v => /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
+
+async function loadFile(file) {
+  if (file.pdf) { const parsed = await pdf.parsePDF(Buffer.from(file.pdf, 'base64')); return {parsed, key: parsed.key}; }
+  return {parsed: importers.parseFile(file.text), key: importers.fileKey(file.text)};
+}
 
 const handlers = {
   data: () => store.data,
@@ -51,12 +91,17 @@ const handlers = {
   },
   settings: patch => store.setSettings(patch),
   'import-pick': async () => {
-    const r = await dialog.showOpenDialog(win, {title: 'Choose bank, Trading 212 or Crypto.com exports', properties: ['openFile', 'multiSelections'], filters: [{name: 'CSV', extensions: ['csv', 'txt']}]});
+    const r = await dialog.showOpenDialog(win, {title: 'Choose statements and exports (CSV or PDF)', properties: ['openFile', 'multiSelections'], filters: [{name: 'Statements', extensions: ['csv', 'txt', 'pdf']}]});
     if (r.canceled) return [];
-    return r.filePaths.map(p => { const stat = fs.statSync(p); if (stat.size > 50 * 1024 * 1024) throw Error(path.basename(p) + ' is too large.'); return {name: path.basename(p), text: fs.readFileSync(p, 'utf8')}; });
+    return r.filePaths.map(p => {
+      const stat = fs.statSync(p);
+      if (stat.size > 50 * 1024 * 1024) throw Error(path.basename(p) + ' is too large.');
+      const isPdf = /\.pdf$/i.test(p);
+      return isPdf ? {name: path.basename(p), pdf: fs.readFileSync(p).toString('base64')} : {name: path.basename(p), text: fs.readFileSync(p, 'utf8')};
+    });
   },
-  'import-preview': (text, name) => service.previewCSV(store, text, name),
-  'import-run': (accountId, text, name) => service.importCSV(store, accountId, text, name),
+  'import-preview': async file => { const {parsed, key} = await loadFile(file); return service.previewParsed(store, parsed, key, file.name); },
+  'import-run': async (accountId, file) => { const {parsed, key} = await loadFile(file); return service.importParsed(store, accountId, parsed, key, file.name); },
   'backups-list': () => store.listBackups(),
   'backup-now': () => { store.backup(); return store.listBackups(); },
   'backup-restore': name => { store.backup(); store.restore(name); },
@@ -87,17 +132,20 @@ const handlers = {
   'sync-t212': async accountId => {
     const s = readSecrets();
     const result = await sync.trading212({key: s.t212Key, secret: s.t212Secret, demo: !!s.t212Demo});
-    const n = service.applyT212(store, accountId, result);
+    const n = service.applyT212(store, accountId, result, result.cash);
+    recordSnapshot();
     return {positions: n, cash: result.cash};
   },
   'sync-crypto': async () => {
     const symbols = analytics.holdings(store.data).filter(h => store.data.accounts.find(a => a.id === h.accountId)?.type === 'crypto').map(h => h.symbol);
     if (!symbols.length) throw Error('No crypto holdings yet. Import a Crypto.com export first.');
     const r = await sync.cryptoPrices(symbols);
-    service.applyPrices(store, r.prices);
+    service.applyPrices(store, r.prices, r.changes);
+    recordSnapshot();
     return {updated: Object.keys(r.prices).length, missing: r.missing};
   },
   'price-set': (symbol, gbp) => { store.data.prices[symbol] = {gbp: Number(gbp), at: new Date().toISOString(), source: 'manual'}; store.save(); },
+  'refresh-now': () => refreshMarkets(true),
   snapshot: () => { const nw = analytics.netWorth(store.data); store.data.snapshots.push({date: analytics.todayISO(), ...nw}); store.save(); },
   'open-external': url => { if (/^https:\/\/(github\.com|docs\.trading212\.com|www\.monzo\.com)\//.test(url)) shell.openExternal(url); },
   'update-state': () => updates.state(),
@@ -147,8 +195,11 @@ app.whenReady().then(() => {
       n.show();
     }
   });
+  refreshMarkets(false);
+  refreshTimer = setInterval(() => refreshMarkets(false), 10 * 60 * 1000);
+  refreshTimer.unref();
   updates.check();
   updateTimer = setInterval(() => updates.check(), 60 * 60 * 1000);
   updateTimer.unref();
 });
-app.on('window-all-closed', () => { clearInterval(updateTimer); app.quit(); });
+app.on('window-all-closed', () => { clearInterval(updateTimer); clearInterval(refreshTimer); app.quit(); });

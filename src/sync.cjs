@@ -55,19 +55,19 @@ async function fxToGBP(fetchImpl, from = 'USD') {
 // Public Crypto.com Exchange tickers; no key needed. Returns {SYMBOL: gbpPrice}.
 async function cryptoPrices(symbols, fetchImpl = fetch) {
   const rate = await fxToGBP(fetchImpl, 'USD');
-  const out = {}, missing = [];
+  const out = {}, missing = [], changes = {};
   for (const symbol of [...new Set(symbols.map(s => s.toUpperCase()))]) {
-    let price = null;
+    let price = null, change = null;
     for (const quote of ['USD', 'USDT', 'USDC']) {
       try {
         const j = await getJSON(fetchImpl, `https://api.crypto.com/exchange/v1/public/get-tickers?instrument_name=${encodeURIComponent(symbol)}_${quote}`);
         const last = num(j?.result?.data?.[0]?.a);
-        if (last) { price = last; break; }
+        if (last) { price = last; change = num(j.result.data[0].c); break; }
       } catch {}
     }
-    if (price) out[symbol] = price * rate; else missing.push(symbol);
+    if (price) { out[symbol] = price * rate; changes[symbol] = change; } else missing.push(symbol);
   }
-  return {prices: out, missing, rate};
+  return {prices: out, missing, rate, changes};
 }
 
 module.exports = {trading212, cryptoPrices, normaliseT212Position, fxToGBP};

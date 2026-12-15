@@ -13,7 +13,7 @@ const {build} = require('./sample-data.cjs');
   win.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
   await win.setViewportSize({width: 1480, height: 900}).catch(() => {});
   await win.waitForSelector('.kpi');
-  for (const v of ['overview', 'accounts', 'transactions', 'budgets', 'savings', 'loan', 'investments', 'crypto', 'recurring', 'reports', 'settings']) {
+  for (const v of ['overview', 'summary', 'accounts', 'transactions', 'budgets', 'savings', 'loan', 'investments', 'crypto', 'recurring', 'reports', 'settings']) {
     await win.click(`#menu button[data-view="${v}"]`);
     await win.waitForTimeout(250);
     await win.screenshot({path: path.join(out, v + '.png')});

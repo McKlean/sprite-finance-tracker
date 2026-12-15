@@ -4,6 +4,7 @@ const call = (m, ...a) => window.sft.call(m, ...a);
 const S = {data: null, dash: null, period: null, view: 'overview', tx: {scope: 'period', q: '', account: '', category: '', kind: '', limit: 200, selected: new Set()}, tab: 'general', busy: false};
 
 const icons = {
+  summary: '<path d="M4 5h16M4 10h16M4 15h10M4 20h6"/><circle cx="18" cy="17" r="3"/>',
   overview: '<path d="M3 12l9-8 9 8M5 10v10h14V10"/>',
   accounts: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h3"/>',
   transactions: '<path d="M4 6h16M4 12h16M4 18h10"/>',
@@ -18,6 +19,7 @@ const icons = {
 };
 const views = {
   overview: {title: 'Overview', sub: 'Everything at a glance', render: () => overview(), period: true},
+  summary: {title: 'Summary', sub: 'Plain-English look at earnings, spending and what is coming', render: () => summaryView()},
   accounts: {title: 'Accounts', sub: 'Santander, NatWest, Monzo, loan and investments', render: () => accountsView(), period: true},
   transactions: {title: 'Transactions', sub: 'Every payment in and out', render: () => transactionsView(), period: true},
   budgets: {title: 'Budgets', sub: 'Spending limits by category', render: () => budgetsView(), period: true},
@@ -181,7 +183,7 @@ function connectionsCard() {
   <div class="row"><button data-act="t212-keys">Trading 212 API key…</button></div>`);
 }
 function dataCard() {
-  return card('Backups', `<p class="hint">A backup is made automatically every day (last 30 kept) and before every import or restore. Data lives in <code>%APPDATA%\\Sprite Finance Tracker\\data</code>.</p>
+  return card('Backups', `<p class="hint">A backup is made automatically every day (last 30 kept) and before every import or restore. Data lives in <code>%APPDATA%\\sprite-finance-tracker\\data</code>.</p>
   <div class="row" style="flex-wrap:wrap"><button data-act="backup-now">Back up now</button><button data-act="backups">Restore a backup…</button><button data-act="export-data">Export everything…</button><button data-act="import-data">Restore from export…</button><button data-act="export-tx">Export transactions CSV</button></div>`) +
     card('Danger zone', `<p class="hint">Removes all your data and goes back to the starter accounts. A backup is made first.</p><button class="danger" data-act="reset">Reset all data…</button>`) +
     card('About', `<dl class="kv"><dt>Version</dt><dd id="about-version">…</dd><dt>Transactions</dt><dd>${S.data.transactions.length}</dd><dt>Trades</dt><dd>${S.data.trades.length}</dd><dt>Imports</dt><dd>${S.data.importLog.length}</dd></dl>`);
@@ -196,7 +198,7 @@ async function importJobs(jobs) {
   const lines = [];
   for (const {accountId, file: f} of jobs) {
     try {
-      const r = await call('import-run', accountId, f.text, f.name);
+      const r = await call('import-run', accountId, f);
       lines.push(`<p><b>${esc(f.name)}</b> <span class="pill">${esc(r.format)}</span> → ${esc(acctById(accountId)?.name || '')}<br>${r.trades ? `${r.trades} trades added · ` : ''}${r.added} transactions added, ${r.skipped} duplicates skipped${r.transfersLinked ? `, ${r.transfersLinked} transfers linked` : ''}${r.balanceSet !== undefined ? `<br>Balance set to ${gbp(r.balanceSet)} from the file.` : ''}${r.errors.length ? `<br><span class="warn">${r.errors.length} rows could not be read (first: line ${r.errors[0].line}, ${esc(r.errors[0].reason)})</span>` : ''}${r.note ? `<br><span class="muted">${esc(r.note)}</span>` : ''}</p>`);
     } catch (e) { lines.push(`<p><b>${esc(f.name)}</b><br><span class="neg">${esc(String(e.message).replace(/^Error invoking remote method 'sft': Error: /, ''))}</span></p>`); }
   }
@@ -209,14 +211,14 @@ async function pickAccountThenImport(filter) {
   if (!files.length) return;
   const previews = [];
   for (const f of files) {
-    try { previews.push({file: f, p: await call('import-preview', f.text, f.name)}); }
+    try { previews.push({file: f, p: await call('import-preview', f)}); }
     catch (e) { previews.push({file: f, error: String(e.message).replace(/^Error invoking remote method 'sft': Error: /, '')}); }
   }
   const good = previews.filter(x => !x.error);
   const lines = previews.filter(x => x.error).map(x => `<b>${esc(x.file.name)}</b>: <span class="neg">${esc(x.error)}</span>`);
   if (!good.length) return message('Nothing to import', lines.join('<br>'));
   const options = [['', 'Choose account…'], ...accountOptions(filter || (a => a.type !== 'pot')), ['__new__', '+ New account…']];
-  const fields = good.map((x, i) => ({name: 'f' + i, label: `${x.file.name} · ${x.p.format} · ${x.p.count} rows${x.p.from ? ` · ${fmtDate(x.p.from)} to ${fmtDate(x.p.to)}` : ''}${x.p.reason ? ` · ${x.p.reason}` : ''}`, type: 'select', required: true, options}));
+  const fields = good.map((x, i) => ({name: 'f' + i, label: `${x.file.name} · ${x.p.format}${x.p.hint ? ' (' + x.p.hint + ')' : ''} · ${x.p.count} rows${x.p.from ? ` · ${fmtDate(x.p.from)} to ${fmtDate(x.p.to)}` : ''}${x.p.reason ? ` · ${x.p.reason}` : ''}`, type: 'select', required: true, options}));
   const values = Object.fromEntries(good.map((x, i) => ['f' + i, x.p.accountId]));
   const r = await form('Import ' + good.length + ' file' + (good.length === 1 ? '' : 's'), [...(lines.length ? [{type: 'note', text: lines.join('<br>')}] : []), ...fields, {type: 'note', text: 'The format is detected automatically. Your choice is remembered, so the next statement from the same account needs no questions.'}], values, {submit: 'Import'});
   if (!r) return;
@@ -326,8 +328,34 @@ const acts = {
   'import-data': async () => { if (await confirmBox('Restore from an export?', 'This replaces all current data (a backup is made first).', 'Choose file…')) await run(() => call('data-import'), 'Restored'); },
   'export-tx': async () => { if (await call('tx-export-csv')) toast('Exported'); },
   reset: async () => { if (await confirmBox('Reset all data?', 'Everything is removed and the starter accounts are recreated. A backup is made first.', 'Reset')) await run(() => call('reset-data'), 'Reset complete'); },
-  print: () => window.print()
+  print: () => window.print(),
+  'rec-cancel': async el => { if (await confirmBox('Mark as cancelled?', 'It stays in the list as cancelled and no longer counts towards your monthly total or upcoming payments. You can restore it any time.', 'Mark cancelled')) await run(() => call('upsert', 'recurring', {kind: 'override', key: el.dataset.key, status: 'cancelled'}, 'rec'), 'Marked as cancelled'); },
+  'sum-kind': el => { S.sumKind = el.dataset.kind; render(); },
+  'plan-add': () => planForm(null), 'plan-edit': el => planForm(S.data.recurring.find(r => r.id === el.dataset.id)),
+  'rec-restore': el => run(() => call('remove', 'recurring', el.dataset.id), 'Restored'),
+  'rec-add': () => recForm(null, false), 'rec-add-income': () => recForm(null, true),
+  'rec-edit': el => { const m = S.data.recurring.find(r => r.id === el.dataset.id); return recForm(m, !!m.income); }
 };
+
+async function planForm(m) {
+  const r = await form(m ? 'Edit planned cost' : 'Add a planned cost', [{name: 'name', label: 'What is it?', required: true}, {name: 'amount', label: 'Cost per month (£)', type: 'money', required: true}, {name: 'startDate', label: 'First payment due', type: 'date', required: true}, {name: 'endDate', label: 'Ends (optional)', type: 'date'},
+    {name: 'category', label: 'Category', type: 'select', options: categoryOptions(['expense'])}, {type: 'note', text: 'Used on the Summary page to check you will have the money when it starts. It does not change your history.'}],
+    m || {name: 'Caravan site fees', amount: 55000, startDate: '2027-09-01', category: 'caravan'}, {danger: m ? 'Delete' : null});
+  if (r === 'danger') await run(() => call('remove', 'recurring', m.id));
+  else if (r) await run(() => call('upsert', 'recurring', {...(m || {}), ...r, kind: 'planned', status: 'active'}, 'plan'), 'Saved');
+}
+
+async function recForm(m, income) {
+  const freqs = [['weekly', 'Weekly'], ['fortnightly', 'Every 2 weeks'], ['4-weekly', 'Every 4 weeks'], ['monthly', 'Monthly'], ['quarterly', 'Quarterly'], ['yearly', 'Yearly']];
+  const r = await form(m ? 'Edit ' + (income ? 'income' : 'subscription') : income ? 'Add regular income' : 'Add subscription', [
+    {name: 'name', label: 'Name', required: true}, {name: 'amount', label: 'Amount (£)', type: 'money', required: true},
+    {name: 'frequency', label: 'How often', type: 'select', options: freqs}, {name: 'nextDate', label: 'Next date', type: 'date'},
+    ...(income ? [] : [{name: 'category', label: 'Category', type: 'select', options: categoryOptions(['expense'])}]),
+    {name: 'status', label: 'Status', type: 'select', options: [['active', 'Active'], ['cancelled', 'Cancelled']]}],
+    m || {frequency: 'monthly', category: 'subscriptions', status: 'active', nextDate: S.dash.today}, {danger: m ? 'Delete' : null});
+  if (r === 'danger') await run(() => call('remove', 'recurring', m.id));
+  else if (r) await run(() => call('upsert', 'recurring', {...(m || {}), ...r, kind: 'manual', income: !!income}, 'rec'), 'Saved');
+}
 
 async function goalForm(g) {
   const r = await form(g ? 'Edit goal' : 'New savings goal', [{name: 'name', label: 'Goal', required: true}, {name: 'target', label: 'Target (£)', type: 'money', required: true}, {name: 'accountId', label: 'Track balance of', type: 'select', options: [['', 'Manual (enter saved amount)'], ...accountOptions(a => ['savings', 'pot', 'current'].includes(a.type))]}, {name: 'saved', label: 'Saved so far if manual (£)', type: 'money'}, {name: 'deadline', label: 'Deadline', type: 'date'}], g || {}, {danger: g ? 'Delete' : null});
@@ -389,7 +417,10 @@ function renderUpdate(u) {
 $('update-check').onclick = async () => renderUpdate(await call('update-check'));
 $('update-download').onclick = async () => renderUpdate(await call('update-download'));
 $('update-install').onclick = async () => { await call('update-install'); };
-window.sft.on(m => { if (m.type === 'update') renderUpdate(m); });
+window.sft.on(m => {
+  if (m.type === 'update') renderUpdate(m);
+  if (m.type === 'prices' && !S.busy && !document.querySelector('dialog[open]') && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) reload().then(() => { if (m.message) toast(m.message); });
+});
 call('update-state').then(renderUpdate).catch(() => {});
 
 reload().catch(e => { $('content').innerHTML = `<div class="empty"><b>Could not load your data</b>${esc(e.message)}</div>`; });

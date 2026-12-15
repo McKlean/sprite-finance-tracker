@@ -74,6 +74,12 @@ function upcomingCard(d) {
   return card('Due in the next 30 days', items.length ? `<div class="list">${items.map(r => `<div class="item"><span class="grow">${esc(r.name)}</span><span class="muted">${fmtDate(r.next)}</span><span class="num" style="min-width:70px">${gbp(r.average)}</span></div>`).join('')}</div><p class="hint" style="margin-bottom:0">About ${gbp0(total)} of regular payments.</p>` : empty('No recurring payments detected yet', 'They appear after three similar payments.'));
 }
 
+function incomeMini(d) {
+  const inc = d.regularIncome.filter(x => x.active);
+  if (!inc.length) return '';
+  const received = inc.reduce((t, x) => t + (x.received || 0), 0), expected = inc.reduce((t, x) => t + x.monthly, 0);
+  return card('Regular income', `<div class="grid g3">${inc.map(x => `<div class="card" style="background:#1b1d20"><div class="muted" style="font-size:11px">${esc(x.name)} · ${x.frequency}</div><div style="font-size:18px;font-weight:600;margin:6px 0" class="num">${gbp(x.average)}</div>${x.received ? `<span class="pill good">received ${fmtDate(x.last)}</span>` : `<span class="pill">due ${fmtDate(x.next)}</span>`}</div>`).join('')}</div><p class="hint" style="margin-bottom:0">About ${gbp0(expected)} a month expected; ${gbp0(received)} received this period.</p>`, '<button class="subtle small" data-act="go" data-view="recurring">Manage</button>');
+}
 function accountsMini(d) {
   const rows = S.data.accounts.filter(a => !a.archived && a.type !== 'pot').map(a => ({a, v: d.balances[a.id].total}));
   return card('Accounts', `<div class="list">${rows.map(({a, v}) => `<div class="item"><span class="dot" style="background:${a.color}"></span><span class="grow">${esc(a.name)}</span><span class="num ${v < 0 ? 'neg' : ''}">${gbp(v)}</span></div>`).join('')}</div><div class="row" style="justify-content:space-between;border-top:1px solid var(--line);margin-top:6px;padding-top:11px"><b>Net worth</b><b class="num">${gbp(d.netWorth.net)}</b></div>`);
@@ -94,6 +100,7 @@ function overview() {
   <div class="grid g21">${historyCard(d)}${insightsCard(d)}</div>
   <div class="grid g2">${categoryCard(s)}${dailyCard(d)}</div>
   <div class="grid g3">${budgetsMini(d)}${upcomingCard(d)}${accountsMini(d)}</div>
+  ${incomeMini(d)}
   <div class="grid g3">${merchantsCard(s)}${largestCard(s)}${card('Spending by weekday', heat(s.weekday))}</div>
   ${card('Net worth', lines(d.netWorthHistory.map(p => monthLabel(p.period)), [{name: 'Net worth', color: '#74d9b1', values: d.netWorthHistory.map(p => p.net), area: true}]))}
   </div>`;
@@ -138,7 +145,10 @@ function budgetsView() {
   const totalLimit = rows.reduce((t, b) => t + b.limit, 0), totalSpent = rows.reduce((t, b) => t + b.spent, 0);
   const table = rows.length ? `<table><tr><th>Category</th><th class="num">Budget</th><th class="num">Spent</th><th class="num">Left</th><th style="width:28%">Progress</th><th class="num">Projected</th><th></th></tr>${rows.map(b => `<tr><td><span class="dot" style="background:${catColor(b.category)}"></span>${esc(b.name)}</td><td class="num">${gbp(b.limit)}</td><td class="num">${gbp(b.spent)}</td><td class="num ${b.remaining < 0 ? 'neg' : 'pos'}">${gbp(b.remaining)}</td><td><div class="progress"><i style="width:${Math.min(100, b.pct * 100)}%;background:${barColor(b)}"></i></div></td><td class="num ${b.projected > b.limit ? 'warn' : ''}">${gbp0(b.projected)}</td><td class="num"><button class="small subtle" data-act="edit-budget" data-id="${b.id}">Edit</button></td></tr>`).join('')}<tr><td><b>Total</b></td><td class="num"><b>${gbp(totalLimit)}</b></td><td class="num"><b>${gbp(totalSpent)}</b></td><td class="num"><b>${gbp(totalLimit - totalSpent)}</b></td><td></td><td></td><td></td></tr></table>` : empty('No budgets yet', 'Add one per category, or let the app suggest budgets from your last three months of spending.');
   const unbudgeted = d.summary.categories.filter(c => !S.data.budgets.some(b => b.category === c.id)).slice(0, 8);
-  return `<div class="grid"><div class="toolbar"><button class="primary" data-act="add-budget">+ Add budget</button><button data-act="suggest-budgets">Suggest from last 3 months</button></div>${card('Budgets for ' + monthLabel(d.period, true), table)}
+  const inc = d.regularIncome.filter(x => x.active), incMonthly = inc.reduce((t, x) => t + x.monthly, 0), bills = d.recurring.filter(x => x.active).reduce((t, x) => t + x.monthly, 0);
+  const incomeCard = card('Regular income this period', inc.length ? `<div class="list">${inc.map(x => `<div class="item"><span class="grow">${esc(x.name)}<span class="muted"> · ${x.frequency}</span></span>${x.received ? `<span class="pill good">received</span>` : `<span class="pill">due ${fmtDate(x.next)}</span>`}<span class="num" style="min-width:90px">${gbp(x.received || x.average)}</span></div>`).join('')}</div>
+    <div class="kv" style="margin-top:12px"><dt>Regular income per month</dt><dd class="pos">${gbp(incMonthly)}</dd><dt>Budgeted spending</dt><dd>${gbp(totalLimit)}</dd><dt>Left after budgets</dt><dd class="${incMonthly - totalLimit < 0 ? 'neg' : 'pos'}">${gbp(incMonthly - totalLimit)}</dd><dt>Regular payments / subscriptions</dt><dd>${gbp(bills)}</dd></dl>` : empty('No regular income found yet', 'It is detected from your statements; you can also add it on the Subscriptions & bills page.'), '<button class="small" data-act="go" data-view="recurring">Manage</button>');
+  return `<div class="grid"><div class="toolbar"><button class="primary" data-act="add-budget">+ Add budget</button><button data-act="suggest-budgets">Suggest from last 3 months</button></div>${incomeCard}${card('Budgets for ' + monthLabel(d.period, true), table)}
   ${unbudgeted.length ? card('Spending without a budget', hbars(unbudgeted.map(c => ({label: catName(c.id), value: c.total, color: catColor(c.id)})))) : ''}</div>`;
 }
 
@@ -185,6 +195,13 @@ function loanView() {
   }).join('<div style="height:16px"></div>')}</div>`;
 }
 
+function portfolioHistory(type) {
+  const pts = S.data.snapshots.filter(x => x.byType && x.byType[type] !== undefined);
+  if (pts.length < 2) return card('Value history', empty('Building history…', 'The app records your portfolio value each day it is open and on every price refresh, so this chart fills in over time.'));
+  const first = pts[0].byType[type], last = pts[pts.length - 1].byType[type], prev = pts[pts.length - 2].byType[type];
+  return card('Value history', lines(pts.map(x => fmtDate(x.date)), [{name: 'Value', color: type === 'crypto' ? '#facc15' : '#7cc4f5', values: pts.map(x => x.byType[type]), area: true}]), `<span class="${last - first >= 0 ? 'pos' : 'neg'}">${gbp(last - first, {plus: true})} since ${fmtDate(pts[0].date)}</span> · <span class="${last - prev >= 0 ? 'pos' : 'neg'}">${gbp(last - prev, {plus: true})} vs previous</span>`);
+}
+
 function portfolioView(type) {
   const accounts = S.data.accounts.filter(a => a.type === type), ids = new Set(accounts.map(a => a.id));
   const hs = S.dash.holdings.filter(h => ids.has(h.accountId));
@@ -194,22 +211,34 @@ function portfolioView(type) {
   const isCrypto = type === 'crypto';
   const unpriced = hs.filter(h => !h.priced).length;
   const buttons = isCrypto ? `<button class="primary" data-act="sync-crypto">Refresh live prices</button>` : `<button class="primary" data-act="sync-t212">Sync from Trading 212</button>`;
-  const rows = hs.length ? `<table><tr><th>Holding</th><th class="num">Quantity</th><th class="num">Avg cost</th><th class="num">Price</th><th class="num">Value</th><th class="num">Cost</th><th class="num">P/L</th><th class="num">P/L %</th><th class="num">Weight</th><th></th></tr>${hs.map(h => `<tr><td><b>${esc(h.symbol)}</b><div class="muted" style="font-size:11px">${esc(h.name !== h.symbol ? h.name : '')}</div></td><td class="num">${+h.quantity.toFixed(6)}</td><td class="num">${h.quantity ? gbp(Math.round(h.cost / h.quantity)) : '—'}</td><td class="num">${h.priced ? gbp(Math.round(h.price * 100)) : '<span class="warn">no price</span>'}</td><td class="num">${gbp(h.value)}</td><td class="num">${gbp(h.cost)}</td><td class="num ${h.pnl >= 0 ? 'pos' : 'neg'}">${gbp(h.pnl, {plus: true})}</td><td class="num ${h.pnl >= 0 ? 'pos' : 'neg'}">${h.cost ? (h.pnlPct >= 0 ? '+' : '') + h.pnlPct.toFixed(1) + '%' : '—'}</td><td class="num">${value ? pct(h.value / value, 1) : ''}</td><td><button class="small subtle" data-act="set-price" data-symbol="${esc(h.symbol)}">Price</button></td></tr>`).join('')}</table>` : empty('No holdings yet', isCrypto ? 'Import a Crypto.com transaction export, or add holdings by hand.' : 'Import a Trading 212 history export, or sync with your API key.');
+  const rows = hs.length ? `<table><tr><th>Holding</th><th class="num">Quantity</th><th class="num">Avg cost</th><th class="num">Price</th><th class="num">Value</th><th class="num">Cost</th><th class="num">P/L</th><th class="num">P/L %</th><th class="num">Weight</th><th></th></tr>${hs.map(h => `<tr><td><b>${esc(h.symbol)}</b><div class="muted" style="font-size:11px">${esc(h.name !== h.symbol ? h.name : '')}</div></td><td class="num">${h.valueOnly ? '—' : +h.quantity.toFixed(6)}</td><td class="num">${h.quantity && !h.valueOnly ? gbp(Math.round(h.cost / h.quantity)) : '—'}</td><td class="num">${h.valueOnly ? '<span class="muted">value only</span>' : h.priced ? gbp(Math.round(h.price * 100)) : '<span class="warn">no price</span>'}</td><td class="num">${gbp(h.value)}</td><td class="num">${gbp(h.cost)}</td><td class="num ${h.pnl >= 0 ? 'pos' : 'neg'}">${gbp(h.pnl, {plus: true})}</td><td class="num ${h.pnl >= 0 ? 'pos' : 'neg'}">${h.cost ? (h.pnlPct >= 0 ? '+' : '') + h.pnlPct.toFixed(1) + '%' : '—'}</td><td class="num">${value ? pct(h.value / value, 1) : ''}</td><td><button class="small subtle" data-act="set-price" data-symbol="${esc(h.symbol)}">Price</button></td></tr>`).join('')}</table>` : empty('No holdings yet', isCrypto ? 'Import a Crypto.com transaction export, or add holdings by hand.' : 'Import a Trading 212 history export, or sync with your API key.');
   const tradeCount = S.data.trades.filter(t => ids.has(t.accountId)).length;
-  return `<div class="grid"><div class="toolbar">${buttons}<button data-act="import-type" data-type="${type}">Import export CSV</button><button data-act="add-holding" data-type="${type}">+ Manual holding</button>${isCrypto ? '' : '<button data-act="t212-keys">API key…</button>'}<span class="hint">${tradeCount} trades imported${unpriced ? ` · <span class="warn">${unpriced} holdings have no live price</span>` : ''}</span></div>
+  const stamps = hs.map(h => h.priceAt).filter(Boolean).sort(), updatedAt = stamps.length ? new Date(stamps[stamps.length - 1]).toLocaleString('en-GB', {day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'}) : '';
+  const hist = portfolioHistory(type);
+  return `<div class="grid"><div class="toolbar">${buttons}<button data-act="import-type" data-type="${type}">Import export CSV</button><button data-act="add-holding" data-type="${type}">+ Manual holding</button>${isCrypto ? '' : '<button data-act="t212-keys">API key…</button>'}<span class="hint">${tradeCount} trades imported${unpriced ? ` · <span class="warn">${unpriced} holdings have no live price</span>` : ''}${updatedAt ? ` · prices updated ${updatedAt}` : ''}</span></div>
   <div class="grid g5"><div class="card kpi hero"><div class="label">Portfolio value</div><div class="value">${gbp(value)}</div></div>
   <div class="card kpi"><div class="label">Total cost</div><div class="value">${gbp(cost)}</div></div>
   <div class="card kpi"><div class="label">Unrealised P/L</div><div class="value ${value - cost >= 0 ? 'pos' : 'neg'}">${gbp(value - cost, {plus: true})}</div><div class="delta">${cost ? ((value - cost) / cost * 100).toFixed(1) + '%' : ''}</div></div>
   <div class="card kpi"><div class="label">Realised P/L</div><div class="value ${realised >= 0 ? 'pos' : 'neg'}">${gbp(realised, {plus: true})}</div></div>
   <div class="card kpi"><div class="label">${isCrypto ? 'Cash' : 'Dividends & interest'}</div><div class="value">${gbp(isCrypto ? cash : divs)}</div>${isCrypto ? '' : `<div class="delta">cash ${gbp0(cash)}</div>`}</div></div>
-  <div class="grid g12">${card('Allocation', donut(hs.slice(0, 10).map((h, i) => ({label: h.symbol, value: h.value, color: palette[i % palette.length]})), {centre: compact(value)}))}${card('Holdings', `<div class="scroll">${rows}</div>`)}</div></div>`;
+  ${hist}<div class="grid g12">${card('Allocation', donut(hs.slice(0, 10).map((h, i) => ({label: h.symbol, value: h.value, color: palette[i % palette.length]})), {centre: compact(value)}))}${card('Holdings', `<div class="scroll">${rows}</div>`)}</div></div>`;
 }
 
+const statusPill = x => x.status === 'cancelled' ? '<span class="pill bad">cancelled</span>' : x.active ? `<span class="pill good">${x.estimated ? 'new · 1 payment' : 'active'}</span>` : '<span class="pill">stopped?</span>';
+const recActions = x => x.manual ? `<button class="small subtle" data-act="rec-edit" data-id="${x.manualId}">Edit</button>`
+  : x.status === 'cancelled' ? `<button class="small subtle" data-act="rec-restore" data-id="${x.overrideId}">Restore</button>`
+  : `<button class="small subtle" data-act="rec-cancel" data-key="${esc(x.key)}">Mark cancelled</button>`;
+
 function recurringView() {
-  const r = S.dash.recurring, active = r.filter(x => x.active);
-  const monthly = active.reduce((t, x) => t + x.monthly, 0);
-  return `<div class="grid"><div class="grid g3"><div class="card kpi hero"><div class="label">Regular payments</div><div class="value">${gbp0(monthly)}<span class="muted" style="font-size:13px"> /month</span></div><div class="delta">${active.length} active · ${gbp0(monthly * 12)} a year</div></div></div>
-  ${card('Detected recurring payments', r.length ? `<table><tr><th>Payment</th><th>Category</th><th>Frequency</th><th class="num">Typical</th><th class="num">Per month</th><th class="num">Per year</th><th>Last</th><th>Next due</th><th>Status</th></tr>${r.map(x => `<tr><td>${esc(x.name)}</td><td><span class="dot" style="background:${catColor(x.category)}"></span>${esc(catName(x.category))}</td><td>${x.frequency}</td><td class="num">${gbp(x.average)}</td><td class="num">${gbp(x.monthly)}</td><td class="num">${gbp0(x.annual)}</td><td>${fmtDate(x.last)}</td><td>${x.active ? fmtDate(x.next) : '—'}</td><td><span class="pill ${x.active ? 'good' : ''}">${x.active ? 'active' : 'stopped?'}</span></td></tr>`).join('')}</table>` : empty('Nothing detected yet', 'Needs at least three payments of a similar amount at regular intervals.'))}</div>`;
+  const r = S.dash.recurring, active = r.filter(x => x.active), inc = S.dash.regularIncome, incActive = inc.filter(x => x.active);
+  const monthly = active.reduce((t, x) => t + x.monthly, 0), incMonthly = incActive.reduce((t, x) => t + x.monthly, 0);
+  const incTable = inc.length ? `<table><tr><th>Income</th><th>Frequency</th><th class="num">Typical</th><th class="num">Per month</th><th>Last paid</th><th>Next due</th><th>This period</th><th>Status</th><th></th></tr>${inc.map(x => `<tr><td>${esc(x.name)}</td><td>${x.frequency}</td><td class="num">${gbp(x.average)}</td><td class="num">${gbp(x.monthly)}</td><td>${fmtDate(x.last)}</td><td>${x.active ? fmtDate(x.next) : '—'}</td><td>${x.received ? `<span class="pos">received ${gbp(x.received)}</span>` : x.active ? '<span class="muted">not yet</span>' : ''}</td><td>${statusPill(x)}</td><td class="num">${recActions(x)}</td></tr>`).join('')}</table>` : empty('No regular income found yet', 'Wages and benefits show here after two or three payments, or add one by hand.');
+  return `<div class="grid"><div class="grid g3">
+    <div class="card kpi hero"><div class="label">Regular income</div><div class="value pos">${gbp0(incMonthly)}<span class="muted" style="font-size:13px"> /month</span></div><div class="delta">${incActive.length} sources · ${gbp0(incMonthly * 12)} a year</div></div>
+    <div class="card kpi"><div class="label">Regular payments</div><div class="value">${gbp0(monthly)}<span class="muted" style="font-size:13px"> /month</span></div><div class="delta">${active.length} active · ${gbp0(monthly * 12)} a year</div></div>
+    <div class="card kpi"><div class="label">Regular income − payments</div><div class="value ${incMonthly - monthly < 0 ? 'neg' : 'pos'}">${gbp0(incMonthly - monthly)}</div><div class="delta">before everyday spending</div></div></div>
+  ${card('Regular income', incTable, '<button class="small" data-act="rec-add-income">+ Add income</button>')}
+  ${card('Subscriptions & regular payments', r.length ? `<table><tr><th>Payment</th><th>Category</th><th>Frequency</th><th class="num">Typical</th><th class="num">Per month</th><th class="num">Per year</th><th>Last</th><th>Next due</th><th>Status</th><th></th></tr>${r.map(x => `<tr class="${x.active ? '' : 'muted'}"><td>${esc(x.name)}</td><td><span class="dot" style="background:${catColor(x.category)}"></span>${esc(catName(x.category))}</td><td>${x.frequency}</td><td class="num">${gbp(x.average)}</td><td class="num">${gbp(x.monthly)}</td><td class="num">${gbp0(x.annual)}</td><td>${fmtDate(x.last)}</td><td>${x.active ? fmtDate(x.next) : '—'}</td><td>${statusPill(x)}</td><td class="num">${recActions(x)}</td></tr>`).join('')}</table><p class="hint" style="margin-bottom:0">Matched on the merchant name, so changing reference numbers (like Spotify's) do not matter. A known service with a single payment is assumed monthly until proven otherwise.</p>` : empty('Nothing detected yet', 'Needs three payments of a similar amount, or a known subscription with one.'), '<button class="small" data-act="rec-add">+ Add subscription</button>')}</div>`;
 }
 
 function reportsView() {
@@ -223,4 +252,31 @@ function reportsView() {
   ${card('Month by month', `<table><tr><th>Period</th><th class="num">Income</th><th class="num">Spent</th><th class="num">Saved</th><th class="num">Loan</th><th class="num">Left over</th><th class="num">Savings rate</th><th class="num">Txns</th></tr>${rows.map(x => `<tr><td>${monthLabel(x.period, true)}</td><td class="num">${gbp(x.income)}</td><td class="num">${gbp(x.spending)}</td><td class="num">${gbp(x.saved)}</td><td class="num">${gbp(x.debt)}</td><td class="num ${x.leftOver < 0 ? 'neg' : 'pos'}">${gbp(x.leftOver)}</td><td class="num">${x.income ? pct(x.saved / x.income, 1) : '—'}</td><td class="num">${x.count}</td></tr>`).join('')}</table>`)}
   ${card('Category by month', `<div class="scroll"><table><tr><th>Category</th>${h.map(x => `<th class="num">${monthLabel(x.period)}</th>`).join('')}<th class="num">Total</th></tr>${top.map(c => `<tr><td><span class="dot" style="background:${catColor(c)}"></span>${esc(catName(c))}</td>${h.map(x => `<td class="num">${x.byCategory[c] ? gbp0(x.byCategory[c]) : '<span class="muted">·</span>'}</td>`).join('')}<td class="num"><b>${gbp0(h.reduce((t, x) => t + (x.byCategory[c] || 0), 0))}</b></td></tr>`).join('')}</table></div>`)}
   ${card('Net worth over time', lines(nw.map(p => monthLabel(p.period)), [{name: 'Assets', color: '#74d9b1', values: nw.map(p => p.assets)}, {name: 'Debts', color: '#e34855', values: nw.map(p => p.liabilities)}, {name: 'Net worth', color: '#7cc4f5', values: nw.map(p => p.net), area: true}]))}</div>`;
+}
+
+
+// ---- plain-English summary and look-ahead
+function summaryView() {
+  const d = S.dash, kind = S.sumKind || 'month', r = d.reports[kind], o = d.outlook, t = r.typical;
+  const tab = (k, l) => `<button data-act="sum-kind" data-kind="${k}" class="${k === kind ? 'active' : ''}">${l}</button>`;
+  const verdict = !t.months ? card('Am I spending too much?', empty('Not enough history yet', 'Import a few complete months of statements.'))
+    : card('Am I spending too much?', `<div class="kpi" style="margin-bottom:6px"><div class="label">Typical unspent per month</div><div class="value ${t.leftOver < 0 ? 'neg' : 'pos'}">${gbp(t.leftOver)}</div><div class="delta">median of your last ${t.months} complete months · average ${gbp0(t.average)}</div></div>
+      <div class="insight ${r.spendingTooMuch ? 'bad' : 'good'}"><i></i><span>${r.spendingTooMuch ? `Yes: you spend more than you receive in ${t.overspentMonths} of ${t.months} months.` : `No: you have money left over in ${t.months - t.overspentMonths} of ${t.months} months.`}</span></div>
+      <div style="margin-top:10px">${bars(t.rows.slice().reverse().map(x => monthLabel(x.period)), [{name: 'Left over', color: '#74d9b1', values: t.rows.slice().reverse().map(x => x.leftOver)}], {height: 170})}</div>`);
+  const plan = o.items;
+  const planCards = plan.length ? plan.map(p => `<div style="margin-bottom:16px"><div class="row"><b>${esc(p.name)}</b><span class="muted">${gbp(p.amount)}/month from ${fmtDate(p.startDate)} (${p.monthsUntil} months away)</span><button class="small subtle right" data-act="plan-edit" data-id="${p.id}">Edit</button></div>
+      <dl class="kv" style="margin-top:8px"><dt>Cost per year</dt><dd>${gbp0(p.perYear)}</dd><dt>Typical unspent now</dt><dd>${gbp0(o.typical.leftOver)}/month</dd><dt>Left after these fees</dt><dd class="${p.afterFees < 0 ? 'neg' : 'pos'}">${gbp0(p.afterFees)}/month</dd><dt>Savings & pots today</dt><dd>${gbp0(o.savings)}</dd><dt>If you keep saving what is left</dt><dd>${gbp0(p.savedByStart)} by ${fmtDate(p.startDate)} (${p.monthsCovered.toFixed(1)} months of fees)</dd><dt>To have 6 months of fees ready</dt><dd>${p.perMonthFor6 ? gbp0(p.perMonthFor6) + '/month' : '<span class="pos">already covered</span>'}</dd><dt>To have 12 months of fees ready</dt><dd>${p.perMonthFor12 ? gbp0(p.perMonthFor12) + '/month' : '<span class="pos">already covered</span>'}</dd></dl>
+      <div class="insight ${p.afterFees < 0 ? 'bad' : 'good'}"><i></i><span>${p.afterFees < 0 ? `After ${esc(p.name)} starts you would be about ${gbp0(-p.afterFees)} a month short at your current pattern, so spending needs to fall or income rise by then.` : `You can absorb ${esc(p.name)} and still have about ${gbp0(p.afterFees)} a month left, based on your typical month.`}</span></div></div>`).join('')
+    : empty('No planned costs', 'Add costs that start in the future, such as your caravan site fees.');
+  const rows = o.rows.filter(x => x.costs || plan.length), chart = plan.length ? lines(o.rows.map(x => monthLabel(x.period)), [{name: 'Savings cushion', color: '#74d9b1', values: o.rows.map(x => x.cushion), area: true}], {dots: false}) : '';
+  return `<div class="grid">
+  <div class="tabs" style="margin:0">${tab('day', 'Today')}${tab('week', 'Last 7 days')}${tab('month', 'This month')}${tab('year', 'This year')}</div>
+  <div class="grid g4">
+    <div class="card kpi"><div class="label">Money in ${r.label}</div><div class="value pos">${gbp(r.income)}</div><div class="delta">${r.dividends ? 'incl. ' + gbp(r.dividends) + ' dividends' : 'no dividends yet'}</div></div>
+    <div class="card kpi"><div class="label">Money out ${r.label}</div><div class="value">${gbp(r.spending)}</div><div class="delta">+ ${gbp0(r.debt)} loan · ${gbp0(r.saved)} saved</div></div>
+    <div class="card kpi hero"><div class="label">Left over ${r.label}</div><div class="value ${r.leftOver < 0 ? 'neg' : 'pos'}">${gbp(r.leftOver)}</div><div class="delta">after spending, saving and loan</div></div>
+    <div class="card kpi"><div class="label">Dividends & interest</div><div class="value" style="color:var(--teal)">${gbp(r.dividends + r.interest)}</div><div class="delta">${r.label}</div></div></div>
+  <div class="grid g2">${card('In plain English', r.lines.map(l => `<div class="insight ${l.level}"><i></i><span>${esc(l.text)}</span></div>`).join(''))}${verdict}</div>
+  ${card('Planned future costs', planCards + (plan.length ? `<h2 style="margin-top:6px">Savings cushion if you keep to your typical month</h2>${chart}<p class="hint" style="margin-bottom:0">Starts from what is in your savings accounts and pots now, adds your typical monthly left-over, and subtracts planned costs once they begin. If the line falls below zero, you will not have enough set aside.</p>` : ''), '<button class="small" data-act="plan-add">+ Planned cost</button>')}
+  </div>`;
 }

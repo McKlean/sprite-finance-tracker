@@ -172,7 +172,7 @@ test('deleting an account removes its pots and transactions', () => {
 test('built-in category keywords respect word boundaries', () => {
   const s = tmp();
   const cat = description => analytics.categorise(s.data, {merchant: '', description, amount: -100});
-  assert.equal(cat('NETFLIX.COM'), 'subscriptions');
+  assert.equal(cat('NETFLIX.COM'), 'streaming');
   assert.equal(cat('TFL TRAVEL CH'), 'transport');
   assert.equal(cat('CURRENT ACCOUNT FEE'), 'fees');
   assert.equal(cat('SAINSBURYS S/MKTS'), 'groceries');
@@ -203,4 +203,64 @@ test('import preview recognises account from format and remembers choices', () =
   assert.equal(p.accountId, nw); assert.equal(p.count, 2);
   const other = natwest.replace(/X,1/g, 'Y,2');
   assert.equal(service.previewCSV(s, other, 'other.csv').accountId, '');
+});
+
+test('specific categories: phone, broadband, streaming, software', () => {
+  const s = tmp();
+  const cat = description => analytics.categorise(s.data, {merchant: description, description, amount: -100});
+  assert.equal(cat('VODAFONE LTD'), 'phone');
+  assert.equal(cat('GIFFGAFF'), 'phone');
+  assert.equal(cat('Spotify P450E6717E London'), 'streaming');
+  assert.equal(cat('ANTHROPIC* CLAUDE SUB DUBLIN'), 'software');
+  assert.equal(cat('VIRGIN MEDIA PYMTS'), 'internet');
+  assert.equal(cat('THAMES WATER'), 'water');
+});
+
+test('recurring: reference codes ignored, single known subscription found, cancel, manual, 4-weekly income', () => {
+  const s = tmp(); const a = acct(s, 'Santander').id;
+  ['2025-01-28', '2025-02-28', '2025-03-28'].forEach((d, i) => s.addTransaction({accountId: a, date: d, amount: -2199, description: ['Spotify P450E6717E London', 'Spotify Limited London', 'Spotify P4763ABC34 London'][i]}));
+  s.addTransaction({accountId: a, date: '2025-03-11', amount: -1800, description: 'ANTHROPIC* CLAUDE SUB DUBLIN'});
+  const r = analytics.detectRecurring(s.data);
+  assert.ok(r.find(x => x.key === 'spotify' && x.count === 3));
+  const claude = r.find(x => x.key === 'anthropic');
+  assert.ok(claude && claude.estimated && claude.frequency === 'monthly');
+  s.upsert('recurring', {kind: 'override', key: 'spotify', status: 'cancelled'}, 'rec');
+  assert.equal(analytics.detectRecurring(s.data).find(x => x.key === 'spotify').status, 'cancelled');
+  s.upsert('recurring', {kind: 'manual', name: 'Netflix', amount: 1099, frequency: 'monthly', nextDate: '2099-01-05'}, 'rec');
+  assert.ok(analytics.detectRecurring(s.data).find(x => x.manual && x.name === 'Netflix'));
+  for (const d of ['2025-01-02', '2025-01-30', '2025-02-27', '2025-03-27']) s.addTransaction({accountId: a, date: d, amount: 8120, description: 'Automated Credit JX694625B', merchant: 'DWP CA'});
+  for (const d of ['2025-01-05', '2025-02-05', '2025-03-05']) s.addTransaction({accountId: a, date: d, amount: 40000, description: 'Automated Credit', merchant: 'DWP UC'});
+  const inc = analytics.detectIncome(s.data, '2025-03', 1);
+  assert.equal(inc.find(x => x.name === "Carer's Allowance (DWP)").frequency, '4-weekly');
+  const uc = inc.find(x => x.name === 'Universal Credit (DWP)');
+  assert.equal(uc.frequency, 'monthly'); assert.equal(uc.received, 40000);
+});
+
+test('screenshot holdings override incomplete trade history; investment cash anchors include trades', () => {
+  const s = tmp(); const t = acct(s, 'Trading 212').id;
+  service.importCSV(s, t, t212, 't.csv');
+  s.data.holdings.push({id: 'h1', accountId: t, symbol: 'AAPL', name: 'Apple', quantity: 1, cost: 20000, override: true, valueOnly: true});
+  s.data.prices.AAPL = {gbp: 250};
+  const h = analytics.holdings(s.data).find(x => x.symbol === 'AAPL');
+  assert.equal(h.value, 25000); assert.equal(h.cost, 20000);
+  s.setCurrentBalance(t, 582);
+  assert.equal(analytics.balances(s.data)[t].cash, 582);
+});
+
+test('overview report and planned-cost outlook', () => {
+  const s = tmp(); const a = acct(s, 'Santander').id, sv = acct(s, 'NatWest Savings').id;
+  const now = new Date(), iso = (m, d) => { const x = new Date(now.getFullYear(), now.getMonth() - m, d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
+  for (let m = 1; m <= 4; m++) { s.addTransaction({accountId: a, date: iso(m, 2), amount: 200000, description: 'ACME LTD SALARY'}); s.addTransaction({accountId: a, date: iso(m, 10), amount: -150000, description: 'LANDLORD RENT'}); }
+  s.upsertAccount({id: sv, type: 'savings', openingBalance: 100000});
+  analytics.applyCategories(s.data);
+  const typical = analytics.typicalMonth(s.data);
+  assert.equal(typical.months, 4); assert.equal(typical.leftOver, 50000);
+  const future = new Date(now.getFullYear() + 1, now.getMonth(), 1).toISOString().slice(0, 10);
+  s.upsert('recurring', {kind: 'planned', name: 'Site fees', amount: 55000, startDate: future, status: 'active'}, 'plan');
+  const o = analytics.outlook(s.data, 24), item = o.items[0];
+  assert.equal(item.afterFees, -5000); assert.ok(item.monthsUntil >= 11);
+  assert.ok(o.rows.some(r => r.costs === 55000) && o.rows[0].costs === 0);
+  const rep = analytics.overviewReport(s.data, 'month');
+  assert.ok(rep.lines.some(l => /typically have about/.test(l.text)));
+  assert.equal(rep.spendingTooMuch, false);
 });

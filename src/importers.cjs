@@ -143,7 +143,7 @@ function parseTrading212(records) {
   const trades = [], cash = [], errors = [];
   records.forEach((raw, i) => {
     const r = lower(raw);
-    const d = parseDate(r['time']);
+    const d = parseDate(r['time'] || r['time (utc)']);
     if (!d) { errors.push({line: i + 2, reason: 'Unrecognised date'}); return; }
     const action = (r['action'] || '').toLowerCase();
     const total = parseMoney(r['total']);

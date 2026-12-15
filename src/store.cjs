@@ -46,6 +46,7 @@ function newAccount(input) {
     interestRate: Number(input.interestRate) || 0,
     overdraftLimit: Math.round(input.overdraftLimit || 0),
     includeInNetWorth: input.includeInNetWorth !== false,
+    balanceAnchor: input.balanceAnchor || undefined,
     invertAmounts: !!input.invertAmounts, // statements that list spending as positive numbers (many credit cards)
     archived: !!input.archived,
     loan: type === 'loan' ? {
@@ -63,6 +64,7 @@ function migrate(data) {
   for (const key of ['accounts','transactions','categories','rules','budgets','goals','holdings','trades','snapshots','recurring','importLog']) if (!Array.isArray(merged[key])) merged[key] = base[key];
   if (!merged.importMap || typeof merged.importMap !== 'object') merged.importMap = {};
   if (!merged.categories.length) merged.categories = base.categories;
+  for (const c of base.categories) if (!merged.categories.some(x => x.id === c.id)) merged.categories.push({...c}); // categories added in newer versions
   merged.version = VERSION;
   return merged;
 }
@@ -133,13 +135,36 @@ class Store {
     this.data.trades = this.data.trades.filter(t => !gone.has(t.accountId));
     this.save();
   }
-  // Set the opening balance so the account currently shows `pence`.
-  setCurrentBalance(id, pence) {
+  // Pin the account to a balance the bank reported on `date`. Only moves forward in time, so importing an
+  // older statement later never undoes a newer one. Returns true when the balance changed.
+  applyAnchor(id, {date, balance, source = 'file'}) {
     const account = this.data.accounts.find(a => a.id === id);
     if (!account) throw Error('Unknown account.');
-    const movement = this.data.transactions.filter(t => t.accountId === id).reduce((s, t) => s + t.amount, 0);
-    account.openingBalance = Math.round(pence) - movement;
+    if (account.balanceAnchor && account.balanceAnchor.date >= date && source !== 'manual') return this.reanchor(id), false;
+    account.openingBalance = Math.round(balance) - this.movement(account, date);
+    account.balanceAnchor = {date, balance: Math.round(balance), source};
     this.save();
+    return true;
+  }
+  // Everything that moved the account's cash up to `date` (trade settlements count for investment accounts).
+  movement(account, date) {
+    let m = this.data.transactions.filter(t => t.accountId === account.id && t.date <= date).reduce((s, t) => s + t.amount, 0);
+    if (account.type === 'investment') for (const t of this.data.trades) if (t.accountId === account.id && t.date <= date) m += t.side === 'sell' ? t.value : t.side === 'buy' ? -t.value : 0;
+    return m;
+  }
+  // History added behind the anchor must not move the balance the bank told us about.
+  reanchor(id) {
+    const account = this.data.accounts.find(a => a.id === id);
+    if (!account?.balanceAnchor) return;
+    const {date, balance} = account.balanceAnchor;
+    account.openingBalance = balance - this.movement(account, date);
+    this.save();
+  }
+  // Set the opening balance so the account currently shows `pence`.
+  setCurrentBalance(id, pence) {
+    const today = new Date(), iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const latest = this.data.transactions.filter(t => t.accountId === id).reduce((m, t) => t.date > m ? t.date : m, iso);
+    this.applyAnchor(id, {date: latest, balance: pence, source: 'manual'});
   }
 
   // ---- transactions
