@@ -190,20 +190,53 @@ function dataCard() {
 // ---------- import
 async function importFiles(accountId) {
   const files = await call('import-pick');
-  if (!files.length) return;
+  if (files.length) await importJobs(files.map(file => ({accountId, file})));
+}
+async function importJobs(jobs) {
   const lines = [];
-  for (const f of files) {
+  for (const {accountId, file: f} of jobs) {
     try {
       const r = await call('import-run', accountId, f.text, f.name);
-      lines.push(`<p><b>${esc(f.name)}</b> <span class="pill">${esc(r.format)}</span><br>${r.trades ? `${r.trades} trades added · ` : ''}${r.added} transactions added, ${r.skipped} duplicates skipped${r.transfersLinked ? `, ${r.transfersLinked} transfers linked` : ''}${r.balanceSet !== undefined ? `<br>Balance set to ${gbp(r.balanceSet)} from the file.` : ''}${r.errors.length ? `<br><span class="warn">${r.errors.length} rows could not be read (first: line ${r.errors[0].line}, ${esc(r.errors[0].reason)})</span>` : ''}${r.note ? `<br><span class="muted">${esc(r.note)}</span>` : ''}</p>`);
+      lines.push(`<p><b>${esc(f.name)}</b> <span class="pill">${esc(r.format)}</span> → ${esc(acctById(accountId)?.name || '')}<br>${r.trades ? `${r.trades} trades added · ` : ''}${r.added} transactions added, ${r.skipped} duplicates skipped${r.transfersLinked ? `, ${r.transfersLinked} transfers linked` : ''}${r.balanceSet !== undefined ? `<br>Balance set to ${gbp(r.balanceSet)} from the file.` : ''}${r.errors.length ? `<br><span class="warn">${r.errors.length} rows could not be read (first: line ${r.errors[0].line}, ${esc(r.errors[0].reason)})</span>` : ''}${r.note ? `<br><span class="muted">${esc(r.note)}</span>` : ''}</p>`);
     } catch (e) { lines.push(`<p><b>${esc(f.name)}</b><br><span class="neg">${esc(String(e.message).replace(/^Error invoking remote method 'sft': Error: /, ''))}</span></p>`); }
   }
   await reload();
   await message('Import finished', lines.join(''));
 }
+// Pick files first; the app works out the format and (usually) the account, and remembers your answer.
 async function pickAccountThenImport(filter) {
-  const r = await form('Import which account?', [{name: 'accountId', label: 'Import into', type: 'select', options: accountOptions(filter || (a => a.type !== 'pot'))}, {type: 'note', text: 'The file format (Santander, NatWest, Monzo, Trading 212, Crypto.com) is detected automatically.'}], {}, {submit: 'Choose files…'});
-  if (r) await importFiles(r.accountId);
+  const files = await call('import-pick');
+  if (!files.length) return;
+  const previews = [];
+  for (const f of files) {
+    try { previews.push({file: f, p: await call('import-preview', f.text, f.name)}); }
+    catch (e) { previews.push({file: f, error: String(e.message).replace(/^Error invoking remote method 'sft': Error: /, '')}); }
+  }
+  const good = previews.filter(x => !x.error);
+  const lines = previews.filter(x => x.error).map(x => `<b>${esc(x.file.name)}</b>: <span class="neg">${esc(x.error)}</span>`);
+  if (!good.length) return message('Nothing to import', lines.join('<br>'));
+  const options = [['', 'Choose account…'], ...accountOptions(filter || (a => a.type !== 'pot')), ['__new__', '+ New account…']];
+  const fields = good.map((x, i) => ({name: 'f' + i, label: `${x.file.name} · ${x.p.format} · ${x.p.count} rows${x.p.from ? ` · ${fmtDate(x.p.from)} to ${fmtDate(x.p.to)}` : ''}${x.p.reason ? ` · ${x.p.reason}` : ''}`, type: 'select', required: true, options}));
+  const values = Object.fromEntries(good.map((x, i) => ['f' + i, x.p.accountId]));
+  const r = await form('Import ' + good.length + ' file' + (good.length === 1 ? '' : 's'), [...(lines.length ? [{type: 'note', text: lines.join('<br>')}] : []), ...fields, {type: 'note', text: 'The format is detected automatically. Your choice is remembered, so the next statement from the same account needs no questions.'}], values, {submit: 'Import'});
+  if (!r) return;
+  const jobs = [];
+  for (let i = 0; i < good.length; i++) {
+    let id = r['f' + i];
+    if (id === '__new__') {
+      const n = await newAccountQuick(good[i].file.name, good[i].p.format);
+      if (!n) continue;
+      id = n.id;
+    }
+    jobs.push({accountId: id, file: good[i].file});
+  }
+  await importJobs(jobs);
+}
+async function newAccountQuick(fileName, format) {
+  const guess = {trading212: 'investment', cryptocom: 'crypto'}[format] || 'current';
+  const r = await form('New account for ' + fileName, [{name: 'name', label: 'Name', required: true, default: fileName.replace(/\.[^.]+$/, '')}, {name: 'type', label: 'Type', type: 'select', options: Object.entries(typeLabel).filter(([k]) => k !== 'pot'), default: guess}, {name: 'provider', label: 'Provider', type: 'select', options: Object.entries(provLabel), default: {monzo: 'monzo', trading212: 'trading212', cryptocom: 'cryptocom'}[format] || 'other'}, {name: 'invertAmounts', label: 'Statements list spending as positive numbers (common for credit cards)', type: 'checkbox'}], {type: guess});
+  if (!r) return null;
+  try { return await call('account-save', {name: r.name, type: r.type, provider: r.provider, invertAmounts: r.invertAmounts, color: '#939cae'}); } catch (e) { toast(e.message, true); return null; }
 }
 
 // ---------- account forms
@@ -217,20 +250,21 @@ async function accountForm(a, preset = {}) {
     {name: 'color', label: 'Colour', type: 'color'},
     {name: 'interestRate', label: 'Interest rate AER % (savings)', type: 'number'},
     ...(loan ? [{name: 'principal', label: 'Original loan amount (£)', type: 'money'}, {name: 'apr', label: 'APR %', type: 'number'}, {name: 'monthlyPayment', label: 'Monthly payment (£)', type: 'money'}, {name: 'termMonths', label: 'Term (months)', type: 'number'}] : []),
-    {name: 'includeInNetWorth', label: 'Include in net worth', type: 'checkbox'}
+    {name: 'includeInNetWorth', label: 'Include in net worth', type: 'checkbox'},
+    ...(a?.type !== 'investment' && a?.type !== 'crypto' ? [{name: 'invertAmounts', label: 'This account’s statements list spending as positive numbers (common for credit cards)', type: 'checkbox'}] : [])
   ];
   const r = await form(a ? 'Edit ' + a.name : 'New account', fields, {...base, ...base.loan, includeInNetWorth: base.includeInNetWorth !== false}, {danger: a ? 'Delete account' : null});
   if (r === null) return;
   if (r === 'danger') { if (await confirmBox('Delete ' + a.name, `This removes the account${a.type !== 'pot' ? ', its pots' : ''} and all ${S.data.transactions.filter(t => t.accountId === a.id).length} of its transactions.`)) await run(() => call('account-delete', a.id), 'Account deleted'); return; }
   const type = a?.type || r.type;
-  const payload = {...(a || {}), name: r.name, type, provider: r.provider, color: r.color, interestRate: r.interestRate, includeInNetWorth: r.includeInNetWorth};
+  const payload = {...(a || {}), name: r.name, type, provider: r.provider, color: r.color, interestRate: r.interestRate, includeInNetWorth: r.includeInNetWorth, invertAmounts: !!r.invertAmounts};
   if (type === 'loan') payload.loan = {principal: r.principal, apr: r.apr, monthlyPayment: r.monthlyPayment, termMonths: r.termMonths};
   await run(() => call('account-save', payload), 'Saved');
 }
 async function setBalance(id) {
-  const a = acctById(id), cur = S.dash.balances[id].cash;
-  const r = await form('Set balance: ' + a.name, [{name: 'v', label: a.type === 'loan' ? 'Amount you owe today (£)' : 'Current balance (£)', type: 'money', required: true}, {type: 'note', text: a.type === 'loan' ? 'Enter what you owe as a positive number.' : 'This adjusts the opening balance so the account matches your bank today. It does not add a transaction.'}], {v: a.type === 'loan' ? Math.max(0, -cur) : cur});
-  if (r) await run(() => call('account-balance', id, a.type === 'loan' ? -Math.abs(r.v) : r.v), 'Balance updated');
+  const a = acctById(id), cur = S.dash.balances[id].cash, owes = ['loan', 'credit'].includes(a.type);
+  const r = await form('Set balance: ' + a.name, [{name: 'v', label: owes ? 'Amount you owe today (£)' : 'Current balance (£)', type: 'money', required: true}, {type: 'note', text: owes ? 'Enter what you owe as a positive number.' : 'This adjusts the opening balance so the account matches your bank today. It does not add a transaction.'}], {v: owes ? Math.max(0, -cur) : cur});
+  if (r) await run(() => call('account-balance', id, owes ? -Math.abs(r.v) : r.v), 'Balance updated');
 }
 
 // ---------- actions

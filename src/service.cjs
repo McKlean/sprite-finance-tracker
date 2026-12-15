@@ -18,6 +18,27 @@ function resolvePots(store, accountId, rows) {
   return out;
 }
 
+// What would importing this file do, and which account is it probably for?
+function previewCSV(store, text, fileName = '') {
+  const parsed = importers.parseFile(text);
+  const key = importers.fileKey(text);
+  const list = parsed.rows || parsed.trades || [];
+  const dates = [...list, ...(parsed.cash || [])].map(r => r.date).sort();
+  const accounts = store.data.accounts.filter(a => !a.archived && a.type !== 'pot');
+  let accountId = '', reason = '';
+  const remembered = store.data.importMap[key];
+  if (remembered && accounts.some(a => a.id === remembered)) { accountId = remembered; reason = 'matched from a previous import'; }
+  else {
+    const byType = type => accounts.filter(a => a.type === type);
+    const only = list => list.length === 1 ? list[0].id : '';
+    if (parsed.format === 'trading212') accountId = only(byType('investment'));
+    else if (parsed.format === 'cryptocom') accountId = only(byType('crypto'));
+    else if (parsed.format === 'monzo') accountId = only(accounts.filter(a => a.provider === 'monzo' && ['current', 'credit'].includes(a.type)));
+    if (accountId) reason = 'the only ' + parsed.format + ' account';
+  }
+  return {name: fileName, format: parsed.format, key, count: list.length + (parsed.cash?.length || 0), from: dates[0] || '', to: dates[dates.length - 1] || '', errors: (parsed.errors || []).length, accountId, reason};
+}
+
 function importCSV(store, accountId, text, fileName = '') {
   const account = store.data.accounts.find(a => a.id === accountId);
   if (!account) throw Error('Choose which account this file belongs to.');
@@ -44,12 +65,13 @@ function importCSV(store, accountId, text, fileName = '') {
     if (parsed.format === 'cryptocom') result.note = 'Crypto prices are fetched live in GBP; refresh prices from the Crypto page.';
     result.rows = parsed.trades.length + (parsed.cash?.length || 0);
   } else {
-    const rows = resolvePots(store, accountId, parsed.rows.map(r => ({...r, accountId})));
+    const flip = account.invertAmounts ? -1 : 1;
+    const rows = resolvePots(store, accountId, parsed.rows.map(r => ({...r, accountId, amount: r.amount * flip, balanceAfter: flip === -1 ? undefined : r.balanceAfter})));
     Object.assign(result, store.addImported(rows, meta));
     result.rows = parsed.rows.length;
     // Use the bank's own running balance to fix the opening balance if the account was empty before.
     const dated = parsed.rows.filter(r => r.balanceAfter !== undefined);
-    if (dated.length && store.data.transactions.filter(t => t.accountId === accountId).length === result.added && account.openingBalance === 0) {
+    if (dated.length && account.type !== 'credit' && !account.invertAmounts && store.data.transactions.filter(t => t.accountId === accountId).length === result.added && account.openingBalance === 0) {
       // Files are either newest-first or oldest-first; the newest row's running balance is the current balance.
       const newestFirst = dated[0].date >= dated[dated.length - 1].date;
       const maxDate = dated.reduce((m, r) => r.date > m ? r.date : m, '');
@@ -59,6 +81,8 @@ function importCSV(store, accountId, text, fileName = '') {
       result.balanceSet = newest.balanceAfter;
     }
   }
+  const key = importers.fileKey(text);
+  if (key) store.data.importMap[key] = accountId; // next time this file is recognised automatically
   analytics.applyCategories(store.data);
   result.transfersLinked = analytics.detectTransfers(store.data);
   store.backup();
@@ -106,4 +130,4 @@ function applyT212(store, accountId, result) {
   return result.positions.length;
 }
 
-module.exports = {importCSV, resolvePots, recategorise, setCategory, applyPrices, applyT212};
+module.exports = {previewCSV, importCSV, resolvePots, recategorise, setCategory, applyPrices, applyT212};

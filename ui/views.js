@@ -1,5 +1,5 @@
 // Read-only dashboards. Each view returns an HTML string from the global state S (defined in app.js).
-const typeLabel = {current: 'Current account', savings: 'Savings', pot: 'Pot', loan: 'Loan', investment: 'Investments', crypto: 'Crypto', cash: 'Cash'};
+const typeLabel = {current: 'Current account', credit: 'Credit card', savings: 'Savings', pot: 'Pot', loan: 'Loan', investment: 'Investments', crypto: 'Crypto', cash: 'Cash'};
 const provLabel = {santander: 'Santander', natwest: 'NatWest', monzo: 'Monzo', trading212: 'Trading 212', cryptocom: 'Crypto.com', other: 'Other'};
 const acctById = id => S.data.accounts.find(a => a.id === id);
 const catById = id => S.data.categories.find(c => c.id === id);
@@ -110,7 +110,7 @@ function welcome() {
 }
 
 function accountsView() {
-  const d = S.dash, s = d.summary, order = ['current', 'savings', 'loan', 'investment', 'crypto', 'cash'];
+  const d = S.dash, s = d.summary, order = ['current', 'credit', 'savings', 'loan', 'investment', 'crypto', 'cash'];
   const cards = order.flatMap(t => S.data.accounts.filter(a => a.type === t && !a.archived)).map(a => {
     const bal = d.balances[a.id], per = s.byAccount[a.id] || {in: 0, out: 0, count: 0, transfersIn: 0, transfersOut: 0};
     const pots = S.data.accounts.filter(p => p.parentId === a.id && !p.archived);
@@ -119,6 +119,7 @@ function accountsView() {
     return `<div class="card acct" style="--c:${a.color}">
       <div class="row"><b>${esc(a.name)}</b><span class="pill">${esc(provLabel[a.provider] || a.provider)}</span><span class="pill">${typeLabel[a.type]}</span></div>
       <div class="bal ${bal.total < 0 ? 'neg' : ''}">${gbp(bal.total)}</div>
+      ${a.type === 'credit' ? '<div class="meta"><span>' + (bal.total < 0 ? 'owed on card' : 'in credit') + '</span></div>' : ''}
       ${portfolio ? `<div class="meta"><span>Holdings ${gbp0(bal.invested)}</span>${a.type === 'investment' ? `<span>Cash ${gbp0(bal.cash)}</span>` : ''}</div>` : `<div class="meta"><span class="pos">In ${gbp(per.in)}</span><span class="neg">Out ${gbp(per.out)}</span><span>${per.count} txns</span></div>${per.transfersIn || per.transfersOut ? `<div class="meta"><span>Transfers in ${gbp(per.transfersIn || 0)}</span><span>out ${gbp(per.transfersOut || 0)}</span></div>` : ''}`}
       ${a.type === 'loan' && a.loan?.apr ? `<div class="meta"><span>${a.loan.apr}% APR</span><span>${gbp0(a.loan.monthlyPayment)}/month</span></div>` : ''}
       ${a.interestRate ? `<div class="meta"><span>${a.interestRate}% AER ≈ ${gbp(Math.round(Math.max(0, bal.total) * a.interestRate / 1200))}/month</span></div>` : ''}
@@ -126,7 +127,7 @@ function accountsView() {
       <div class="row" style="flex-wrap:wrap"><button class="small primary" data-act="import" data-id="${a.id}">Import CSV</button><button class="small" data-act="set-balance" data-id="${a.id}">Set balance</button>${a.provider === 'monzo' && a.type === 'current' ? `<button class="small" data-act="add-pot" data-id="${a.id}">+ Pot</button>` : ''}<button class="small subtle" data-act="edit-account" data-id="${a.id}">Edit</button>${portfolio ? '' : `<button class="small subtle" data-act="view-account" data-id="${a.id}">Transactions →</button>`}</div>
     </div>`;
   }).join('');
-  const flows = S.data.accounts.filter(a => !a.archived && ['current', 'savings', 'cash'].includes(a.type));
+  const flows = S.data.accounts.filter(a => !a.archived && ['current', 'credit', 'savings', 'cash'].includes(a.type));
   return `<div class="grid"><div class="toolbar"><button class="primary" data-act="add-account">+ Add account</button><button data-act="import-any">Import CSV…</button><span class="hint">Pots appear under their Monzo account. Importing the same file twice is safe: duplicates are skipped.</span></div>
   <div class="grid g3">${cards}</div>
   ${card('Money in vs out by account (this period)', bars(flows.map(a => a.name), [{name: 'In', color: '#74d9b1', values: flows.map(a => s.byAccount[a.id]?.in || 0)}, {name: 'Out', color: '#e34855', values: flows.map(a => s.byAccount[a.id]?.out || 0)}]))}</div>`;

@@ -23,7 +23,8 @@ function emptyData() {
     prices: {},
     snapshots: [],
     recurring: [],
-    importLog: []
+    importLog: [],
+    importMap: {}
   };
 }
 
@@ -38,13 +39,14 @@ function newAccount(input) {
     id: input.id || uid('acc'),
     name: String(input.name || 'Account').slice(0, 80),
     provider: input.provider || 'other',
-    type, // current | savings | pot | loan | investment | crypto | cash
+    type, // current | credit | savings | pot | loan | investment | crypto | cash
     parentId: input.parentId || null,
     openingBalance: Math.round(input.openingBalance || 0),
     color: input.color || '#939cae',
     interestRate: Number(input.interestRate) || 0,
     overdraftLimit: Math.round(input.overdraftLimit || 0),
     includeInNetWorth: input.includeInNetWorth !== false,
+    invertAmounts: !!input.invertAmounts, // statements that list spending as positive numbers (many credit cards)
     archived: !!input.archived,
     loan: type === 'loan' ? {
       principal: Math.round(input.loan?.principal || 0), apr: Number(input.loan?.apr) || 0,
@@ -59,6 +61,7 @@ function migrate(data) {
   const base = emptyData();
   const merged = {...base, ...data, settings: {...base.settings, ...data.settings}};
   for (const key of ['accounts','transactions','categories','rules','budgets','goals','holdings','trades','snapshots','recurring','importLog']) if (!Array.isArray(merged[key])) merged[key] = base[key];
+  if (!merged.importMap || typeof merged.importMap !== 'object') merged.importMap = {};
   if (!merged.categories.length) merged.categories = base.categories;
   merged.version = VERSION;
   return merged;

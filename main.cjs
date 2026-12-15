@@ -55,6 +55,7 @@ const handlers = {
     if (r.canceled) return [];
     return r.filePaths.map(p => { const stat = fs.statSync(p); if (stat.size > 50 * 1024 * 1024) throw Error(path.basename(p) + ' is too large.'); return {name: path.basename(p), text: fs.readFileSync(p, 'utf8')}; });
   },
+  'import-preview': (text, name) => service.previewCSV(store, text, name),
   'import-run': (accountId, text, name) => service.importCSV(store, accountId, text, name),
   'backups-list': () => store.listBackups(),
   'backup-now': () => { store.backup(); return store.listBackups(); },

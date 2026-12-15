@@ -207,4 +207,17 @@ function parseFile(text) {
 
 const fingerprint = text => crypto.createHash('sha1').update(text).digest('hex').slice(0, 12);
 
-module.exports = {parseCSV, parseMoney, parseDate, parseFile, parseBank, parseMonzo, parseTrading212, parseCryptoCom, detect, tidy, fingerprint};
+// Stable identity of a statement file: its format plus any account number it carries, else its column layout.
+function fileKey(text) {
+  const rows = parseCSV(text);
+  const start = rows.findIndex(r => detect(r.map(x => x.trim())));
+  if (start < 0) return '';
+  const {keys, records} = toObjects(rows.slice(start));
+  const format = detect(keys);
+  const lowerKeys = keys.map(k => k.toLowerCase());
+  const idCol = ['account number', 'account no', 'account name'].find(c => lowerKeys.includes(c));
+  const id = idCol && records[0] ? lower(records[0])[idCol].replace(/[^0-9a-z]/gi, '').toLowerCase() : '';
+  return format + ':' + (id || lowerKeys.join('|'));
+}
+
+module.exports = {fileKey, parseCSV, parseMoney, parseDate, parseFile, parseBank, parseMonzo, parseTrading212, parseCryptoCom, detect, tidy, fingerprint};

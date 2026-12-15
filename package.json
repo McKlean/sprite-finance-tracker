@@ -1,27 +1,60 @@
 {
   "name": "sprite-finance-tracker",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Private desktop finance tracker: bank accounts, savings pots, loan, Trading 212 and crypto in one place",
   "author": "TinySprite",
   "main": "main.cjs",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "electron .",
     "check": "node --check main.cjs && node --check src/store.cjs && node --check src/importers.cjs && node --check src/analytics.cjs && node --check ui/app.js",
     "test": "node --test",
     "build": "electron-builder --win --publish never"
   },
-  "dependencies": { "electron-updater": "^6.8.11" },
-  "devDependencies": { "electron": "^45.2.1", "electron-builder": "^26.18.0" },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "electron": "^45.2.1",
+    "electron-builder": "^26.18.0"
+  },
   "build": {
     "appId": "uk.tinysprite.financetracker",
     "productName": "Sprite Finance Tracker",
-    "directories": { "output": "dist" },
-    "files": ["main.cjs", "preload.cjs", "src/**/*", "ui/**/*", "assets/**/*", "package.json"],
-    "win": { "target": ["nsis"], "signExecutable": false, "icon": "assets/icon.ico" },
-    "nsis": { "artifactName": "Sprite-Finance-Tracker.${ext}", "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true, "deleteAppDataOnUninstall": false, "differentialPackage": "store-asar" },
-    "publish": { "provider": "github", "owner": "McKlean", "repo": "sprite-finance-tracker" },
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "src/**/*",
+      "ui/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "signExecutable": false,
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "artifactName": "Sprite-Finance-Tracker.${ext}",
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false,
+      "differentialPackage": "store-asar"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "McKlean",
+      "repo": "sprite-finance-tracker"
+    },
     "electronUpdaterCompatibility": ">=6.8.11"
   }
 }

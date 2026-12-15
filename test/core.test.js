@@ -177,3 +177,30 @@ test('built-in category keywords respect word boundaries', () => {
   assert.equal(cat('CURRENT ACCOUNT FEE'), 'fees');
   assert.equal(cat('SAINSBURYS S/MKTS'), 'groceries');
 });
+
+test('credit card: inverted statements, owed balance, card payments are not spending', () => {
+  const s = tmp();
+  const card = s.upsertAccount({name: 'Barclaycard', type: 'credit', provider: 'other', invertAmounts: true});
+  const cur = acct(s, 'Santander').id;
+  service.importCSV(s, card.id, 'Date,Description,Amount\n03/03/2025,TESCO STORES,45.20\n04/03/2025,PAYMENT RECEIVED,-100.00\n', 'card.csv');
+  const tx = s.data.transactions.filter(t => t.accountId === card.id);
+  assert.equal(tx.find(t => /TESCO/.test(t.description)).amount, -4520);
+  s.addTransaction({accountId: cur, date: '2025-03-04', amount: -10000, description: 'BARCLAYCARD PAYMENT'});
+  analytics.detectTransfers(s.data);
+  const sum = analytics.summarise(s.data, '2025-03-01', '2025-03-31');
+  assert.equal(sum.spending, 4520);
+  assert.equal(analytics.balances(s.data)[card.id].total, 5480);
+  assert.equal(analytics.netWorth(s.data).byType.credit, 5480);
+});
+
+test('import preview recognises account from format and remembers choices', () => {
+  const s = tmp();
+  const mz = acct(s, 'Monzo').id, nw = acct(s, 'NatWest Current').id;
+  assert.equal(service.previewCSV(s, monzo, 'm.csv').accountId, mz);
+  assert.equal(service.previewCSV(s, natwest, 'n.csv').accountId, '');
+  service.importCSV(s, nw, natwest, 'n.csv');
+  const p = service.previewCSV(s, natwest, 'next-month.csv');
+  assert.equal(p.accountId, nw); assert.equal(p.count, 2);
+  const other = natwest.replace(/X,1/g, 'Y,2');
+  assert.equal(service.previewCSV(s, other, 'other.csv').accountId, '');
+});

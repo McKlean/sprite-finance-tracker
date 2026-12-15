@@ -2,7 +2,7 @@
 const defaults = require('./defaults.cjs');
 
 const SAVINGS_TYPES = new Set(['savings', 'pot', 'investment', 'crypto']);
-const SPENDABLE = new Set(['current', 'cash']);
+const SPENDABLE = new Set(['current', 'credit', 'cash']);
 const catMap = data => new Map(data.categories.map(c => [c.id, c]));
 const acctMap = data => new Map(data.accounts.map(a => [a.id, a]));
 
